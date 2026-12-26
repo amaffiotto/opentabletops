@@ -1,0 +1,664 @@
+//! Authoritative state machine for Italian Scala 40.
+
+use std::collections::HashSet;
+
+use rand::rngs::StdRng;
+use rand::SeedableRng;
+
+use crate::core::{Card, Deck, PlayerId, PlayerInfo};
+
+use super::action::{GameAction, TurnPhase};
+use super::error::Scala40Error;
+use super::meld::{try_attach_card, try_replace_joker, validate_meld, Meld};
+use super::view::{PlayerView, PublicPlayerState};
+
+const MIN_PLAYERS: usize = 2;
+const MAX_PLAYERS: usize = 6;
+const DECK_COUNT: u8 = 2;
+const JOKER_COUNT: u8 = 4;
+const INITIAL_HAND_SIZE: usize = 13;
+const OPENING_MIN_POINTS: u32 = 40;
+const MAX_RECENT_EVENTS: usize = 30;
+
+#[derive(Debug, Clone)]
+struct PlayerState {
+    id: PlayerId,
+    name: String,
+    hand: Vec<Card>,
+    has_opened: bool,
+    wins: u32,
+}
+
+/// Complete authoritative state for an ongoing Scala 40 match.
+#[derive(Debug, Clone)]
+pub struct Scala40Game {
+    players: Vec<PlayerState>,
+    deck: Deck,
+    discard_pile: Vec<Card>,
+    table_melds: Vec<Meld>,
+    turn_index: usize,
+    phase: TurnPhase,
+    winner_id: Option<PlayerId>,
+    must_use_joker_id: Option<u16>,
+    round_number: u32,
+    next_meld_id: u32,
+    recent_events: Vec<String>,
+    rng: StdRng,
+}
+
+impl Scala40Game {
+    /// Creates a new Scala 40 match and deals the first round deterministically from `seed`.
+    pub fn new(players: Vec<PlayerInfo>, seed: u64) -> Result<Self, Scala40Error> {
+        validate_players(&players)?;
+
+        let player_states = players
+            .into_iter()
+            .map(|info| PlayerState {
+                id: info.id,
+                name: info.name,
+                hand: Vec::new(),
+                has_opened: false,
+                wins: 0,
+            })
+            .collect();
+
+        let mut game = Self {
+            players: player_states,
+            deck: Deck::default(),
+            discard_pile: Vec::new(),
+            table_melds: Vec::new(),
+            turn_index: 0,
+            phase: TurnPhase::Draw,
+            winner_id: None,
+            must_use_joker_id: None,
+            round_number: 1,
+            next_meld_id: 1,
+            recent_events: Vec::new(),
+            rng: StdRng::seed_from_u64(seed),
+        };
+
+        game.deal_round()?;
+        Ok(game)
+    }
+
+    /// Validates and applies a player action to the authoritative game state.
+    pub fn apply_action(
+        &mut self,
+        player_id: &str,
+        action: GameAction,
+    ) -> Result<(), Scala40Error> {
+        if matches!(action, GameAction::StartNewRound) {
+            return self.handle_start_new_round(player_id);
+        }
+
+        self.ensure_active_player(player_id)?;
+
+        match action {
+            GameAction::DrawFromDeck => self.handle_draw_from_deck(),
+            GameAction::DrawFromDiscard => self.handle_draw_from_discard(),
+            GameAction::OpenMelds { groups } => self.handle_open_melds(&groups),
+            GameAction::PlayMeld { card_ids } => self.handle_play_meld(&card_ids),
+            GameAction::AttachCard { meld_id, card_id } => {
+                self.handle_attach_card(meld_id, card_id)
+            }
+            GameAction::ReplaceJoker {
+                meld_id,
+                joker_id,
+                replacement_id,
+            } => self.handle_replace_joker(meld_id, joker_id, replacement_id),
+            GameAction::Discard { card_id } => self.handle_discard(card_id),
+            GameAction::StartNewRound => Ok(()),
+        }
+    }
+
+    /// Builds a filtered state snapshot safe to send directly to `player_id`.
+    pub fn view_for(&self, player_id: &str) -> Result<PlayerView, Scala40Error> {
+        let player = self
+            .players
+            .iter()
+            .find(|p| p.id == player_id)
+            .ok_or_else(|| Scala40Error::UnknownPlayer(player_id.to_string()))?;
+
+        let current_turn_player_id = self.players[self.turn_index].id.clone();
+        let must_use_joker_id = if current_turn_player_id == player_id {
+            self.must_use_joker_id
+        } else {
+            None
+        };
+
+        let public_players = self
+            .players
+            .iter()
+            .map(|p| PublicPlayerState {
+                id: p.id.clone(),
+                name: p.name.clone(),
+                hand_count: p.hand.len(),
+                has_opened: p.has_opened,
+                wins: p.wins,
+            })
+            .collect();
+
+        Ok(PlayerView {
+            round_number: self.round_number,
+            phase: self.phase,
+            current_turn_player_id,
+            winner_id: self.winner_id.clone(),
+            deck_count: self.deck.len(),
+            discard_top: self.discard_pile.last().copied(),
+            discard_count: self.discard_pile.len(),
+            table_melds: self.table_melds.clone(),
+            my_hand: player.hand.clone(),
+            my_has_opened: player.has_opened,
+            must_use_joker_id,
+            players: public_players,
+            recent_events: self.recent_events.clone(),
+        })
+    }
+
+    /// Deals fresh hands, a fresh deck, and the initial discard card for the current round.
+    fn deal_round(&mut self) -> Result<(), Scala40Error> {
+        self.deck = Deck::new_french(DECK_COUNT, JOKER_COUNT);
+        self.deck.shuffle(&mut self.rng);
+        self.discard_pile.clear();
+        self.table_melds.clear();
+        self.winner_id = None;
+        self.must_use_joker_id = None;
+        self.phase = TurnPhase::Draw;
+        self.next_meld_id = 1;
+
+        for player in &mut self.players {
+            player.hand.clear();
+            player.has_opened = false;
+            for _ in 0..INITIAL_HAND_SIZE {
+                let card = self.deck.draw().ok_or(Scala40Error::DeckEmpty)?;
+                player.hand.push(card);
+            }
+        }
+
+        let first_discard = self.deck.draw().ok_or(Scala40Error::DeckEmpty)?;
+        self.discard_pile.push(first_discard);
+        self.push_event(format!("Inizio partita #{}", self.round_number));
+        Ok(())
+    }
+
+    /// Verifies that `player_id` exists and is currently allowed to take a turn.
+    fn ensure_active_player(&self, player_id: &str) -> Result<(), Scala40Error> {
+        if !self.players.iter().any(|p| p.id == player_id) {
+            return Err(Scala40Error::UnknownPlayer(player_id.to_string()));
+        }
+        if self.phase == TurnPhase::GameOver {
+            return Err(Scala40Error::InvalidPhase);
+        }
+        if self.players[self.turn_index].id != player_id {
+            return Err(Scala40Error::NotPlayersTurn);
+        }
+        Ok(())
+    }
+
+    /// Starts a fresh round after a game has ended.
+    fn handle_start_new_round(&mut self, player_id: &str) -> Result<(), Scala40Error> {
+        if !self.players.iter().any(|p| p.id == player_id) {
+            return Err(Scala40Error::UnknownPlayer(player_id.to_string()));
+        }
+        if self.phase != TurnPhase::GameOver {
+            return Err(Scala40Error::GameNotFinished);
+        }
+
+        self.round_number += 1;
+        self.turn_index = usize::try_from(self.round_number - 1).unwrap_or(0) % self.players.len();
+        self.deal_round()
+    }
+
+    /// Draws the top card of the deck, recycling the discard pile if needed.
+    fn handle_draw_from_deck(&mut self) -> Result<(), Scala40Error> {
+        self.require_phase(TurnPhase::Draw)?;
+        if self.deck.is_empty() {
+            self.reshuffle_discard_into_deck()?;
+        }
+
+        let card = self.deck.draw().ok_or(Scala40Error::DeckEmpty)?;
+        let player_name = self.players[self.turn_index].name.clone();
+        self.players[self.turn_index].hand.push(card);
+        self.phase = TurnPhase::Play;
+        self.push_event(format!("{player_name} ha pescato dal mazzo"));
+        Ok(())
+    }
+
+    /// Draws the top card of the discard pile if the player has already opened.
+    fn handle_draw_from_discard(&mut self) -> Result<(), Scala40Error> {
+        self.require_phase(TurnPhase::Draw)?;
+        if !self.players[self.turn_index].has_opened {
+            return Err(Scala40Error::CannotDrawDiscardBeforeOpening);
+        }
+
+        let card = self
+            .discard_pile
+            .pop()
+            .ok_or(Scala40Error::DiscardPileEmpty)?;
+        let player_name = self.players[self.turn_index].name.clone();
+        self.players[self.turn_index].hand.push(card);
+        self.phase = TurnPhase::Play;
+        self.push_event(format!("{player_name} ha pescato dagli scarti"));
+        Ok(())
+    }
+
+    /// Validates and lays down one or more opening melds totaling at least 40 points.
+    fn handle_open_melds(&mut self, groups: &[Vec<u16>]) -> Result<(), Scala40Error> {
+        self.require_phase(TurnPhase::Play)?;
+        if self.players[self.turn_index].has_opened {
+            return Err(Scala40Error::AlreadyOpened);
+        }
+        if groups.is_empty() {
+            return Err(Scala40Error::InvalidMeld);
+        }
+
+        let all_ids = flatten_unique_ids(groups)?;
+        self.ensure_keeps_discard_card(all_ids.len())?;
+
+        let mut validated_groups = Vec::with_capacity(groups.len());
+        let mut total_points = 0_u32;
+
+        for group_ids in groups {
+            let cards = self.resolve_hand_cards(group_ids)?;
+            let validated = validate_meld(&cards).ok_or(Scala40Error::InvalidMeld)?;
+            total_points += validated.points;
+            validated_groups.push(validated);
+        }
+
+        if total_points < OPENING_MIN_POINTS {
+            return Err(Scala40Error::OpeningBelowThreshold(total_points));
+        }
+
+        self.remove_cards_from_current_hand(&all_ids);
+        for validated in validated_groups {
+            self.add_table_meld(validated.kind, validated.ordered_cards);
+        }
+
+        self.players[self.turn_index].has_opened = true;
+        let player_name = self.players[self.turn_index].name.clone();
+        self.push_event(format!("{player_name} ha aperto con {total_points} punti"));
+        Ok(())
+    }
+
+    /// Validates and lays down a single new meld after the player has already opened.
+    fn handle_play_meld(&mut self, card_ids: &[u16]) -> Result<(), Scala40Error> {
+        self.require_phase(TurnPhase::Play)?;
+        self.require_opened()?;
+
+        let unique_ids = ensure_unique_ids(card_ids)?;
+        self.ensure_keeps_discard_card(unique_ids.len())?;
+
+        let cards = self.resolve_hand_cards(&unique_ids)?;
+        let validated = validate_meld(&cards).ok_or(Scala40Error::InvalidMeld)?;
+
+        self.remove_cards_from_current_hand(&unique_ids);
+        self.clear_recovered_joker_if_used(&unique_ids);
+        self.add_table_meld(validated.kind, validated.ordered_cards);
+
+        let player_name = self.players[self.turn_index].name.clone();
+        self.push_event(format!("{player_name} ha calato una combinazione"));
+        Ok(())
+    }
+
+    /// Attaches a single card from hand onto an existing table meld.
+    fn handle_attach_card(&mut self, meld_id: u32, card_id: u16) -> Result<(), Scala40Error> {
+        self.require_phase(TurnPhase::Play)?;
+        self.require_opened()?;
+        self.ensure_keeps_discard_card(1)?;
+
+        let card = self.find_hand_card(card_id)?;
+        let meld_idx = self.find_meld_index(meld_id)?;
+        let updated_cards = try_attach_card(&self.table_melds[meld_idx], card)
+            .ok_or(Scala40Error::CannotAttachCard)?;
+
+        self.remove_cards_from_current_hand(&[card_id]);
+        self.clear_recovered_joker_if_used(&[card_id]);
+        self.table_melds[meld_idx].cards = updated_cards;
+
+        let player_name = self.players[self.turn_index].name.clone();
+        self.push_event(format!("{player_name} ha attaccato una carta al tavolo"));
+        Ok(())
+    }
+
+    /// Swaps a table Joker with its exact replacement card and requires using that Joker this turn.
+    fn handle_replace_joker(
+        &mut self,
+        meld_id: u32,
+        joker_id: u16,
+        replacement_id: u16,
+    ) -> Result<(), Scala40Error> {
+        self.require_phase(TurnPhase::Play)?;
+        self.require_opened()?;
+        if self.must_use_joker_id.is_some() {
+            return Err(Scala40Error::MustUseRecoveredJoker);
+        }
+
+        let replacement = self.find_hand_card(replacement_id)?;
+        let meld_idx = self.find_meld_index(meld_id)?;
+        let (updated_cards, recovered_joker) =
+            try_replace_joker(&self.table_melds[meld_idx], joker_id, replacement)
+                .ok_or(Scala40Error::CannotReplaceJoker)?;
+
+        self.remove_cards_from_current_hand(&[replacement_id]);
+        self.players[self.turn_index].hand.push(recovered_joker);
+        self.table_melds[meld_idx].cards = updated_cards;
+        self.must_use_joker_id = Some(recovered_joker.id);
+
+        let player_name = self.players[self.turn_index].name.clone();
+        self.push_event(format!("{player_name} ha raccolto un Jolly dal tavolo"));
+        Ok(())
+    }
+
+    /// Discards one card to end the turn, or finishes the round if the player's hand is now empty.
+    fn handle_discard(&mut self, card_id: u16) -> Result<(), Scala40Error> {
+        self.require_phase(TurnPhase::Play)?;
+        if self.must_use_joker_id.is_some() {
+            return Err(Scala40Error::MustUseRecoveredJoker);
+        }
+
+        let card = self.find_hand_card(card_id)?;
+        self.remove_cards_from_current_hand(&[card_id]);
+        self.discard_pile.push(card);
+
+        if self.players[self.turn_index].hand.is_empty() {
+            self.finish_round();
+            return Ok(());
+        }
+
+        let player_name = self.players[self.turn_index].name.clone();
+        self.push_event(format!("{player_name} ha scartato"));
+        self.turn_index = (self.turn_index + 1) % self.players.len();
+        self.phase = TurnPhase::Draw;
+        Ok(())
+    }
+
+    /// Marks the active player as round winner and transitions to `GameOver`.
+    fn finish_round(&mut self) {
+        let winner = &mut self.players[self.turn_index];
+        winner.wins += 1;
+        let winner_id = winner.id.clone();
+        let winner_name = winner.name.clone();
+
+        self.winner_id = Some(winner_id);
+        self.phase = TurnPhase::GameOver;
+        self.push_event(format!("{winner_name} ha chiuso e vinto la partita!"));
+    }
+
+    /// Recycles all discard cards except the top card back into the deck and shuffles.
+    fn reshuffle_discard_into_deck(&mut self) -> Result<(), Scala40Error> {
+        if self.discard_pile.len() <= 1 {
+            return Err(Scala40Error::DeckEmpty);
+        }
+
+        let top_card = self.discard_pile.pop().ok_or(Scala40Error::DeckEmpty)?;
+        let recycled = std::mem::take(&mut self.discard_pile);
+        self.discard_pile.push(top_card);
+
+        self.deck.push_all(recycled);
+        self.deck.shuffle(&mut self.rng);
+        self.push_event("Il mazzo è stato rimescolato dagli scarti".to_string());
+        Ok(())
+    }
+
+    /// Checks that the game is currently in `expected` phase.
+    fn require_phase(&self, expected: TurnPhase) -> Result<(), Scala40Error> {
+        if self.phase != expected {
+            return Err(Scala40Error::InvalidPhase);
+        }
+        Ok(())
+    }
+
+    /// Checks that the active player has already completed their 40-point opening.
+    fn require_opened(&self) -> Result<(), Scala40Error> {
+        if !self.players[self.turn_index].has_opened {
+            return Err(Scala40Error::MustOpenFirst);
+        }
+        Ok(())
+    }
+
+    /// Ensures the active player retains at least one card to perform the mandatory discard.
+    fn ensure_keeps_discard_card(&self, cards_to_spend: usize) -> Result<(), Scala40Error> {
+        let hand_len = self.players[self.turn_index].hand.len();
+        if cards_to_spend >= hand_len {
+            return Err(Scala40Error::MustKeepCardToDiscard);
+        }
+        Ok(())
+    }
+
+    /// Looks up a single card in the active player's hand.
+    fn find_hand_card(&self, card_id: u16) -> Result<Card, Scala40Error> {
+        self.players[self.turn_index]
+            .hand
+            .iter()
+            .copied()
+            .find(|card| card.id == card_id)
+            .ok_or(Scala40Error::CardNotInHand(card_id))
+    }
+
+    /// Resolves a list of card IDs from the active player's hand.
+    fn resolve_hand_cards(&self, card_ids: &[u16]) -> Result<Vec<Card>, Scala40Error> {
+        card_ids.iter().map(|&id| self.find_hand_card(id)).collect()
+    }
+
+    /// Removes the specified card IDs from the active player's hand.
+    fn remove_cards_from_current_hand(&mut self, card_ids: &[u16]) {
+        self.players[self.turn_index]
+            .hand
+            .retain(|card| !card_ids.contains(&card.id));
+    }
+
+    /// Clears the pending recovered-Joker constraint if that Joker was played onto the table.
+    fn clear_recovered_joker_if_used(&mut self, played_ids: &[u16]) {
+        if let Some(joker_id) = self.must_use_joker_id {
+            if played_ids.contains(&joker_id) {
+                self.must_use_joker_id = None;
+            }
+        }
+    }
+
+    /// Finds the index of a table meld by its unique ID.
+    fn find_meld_index(&self, meld_id: u32) -> Result<usize, Scala40Error> {
+        self.table_melds
+            .iter()
+            .position(|meld| meld.id == meld_id)
+            .ok_or(Scala40Error::MeldNotFound(meld_id))
+    }
+
+    /// Appends a new meld to the table and increments the meld ID counter.
+    fn add_table_meld(&mut self, kind: super::meld::MeldKind, cards: Vec<Card>) {
+        let id = self.next_meld_id;
+        self.next_meld_id += 1;
+        self.table_melds.push(Meld { id, kind, cards });
+    }
+
+    /// Records a human-readable event in the bounded game history log.
+    fn push_event(&mut self, message: String) {
+        if self.recent_events.len() >= MAX_RECENT_EVENTS {
+            self.recent_events.remove(0);
+        }
+        self.recent_events.push(message);
+    }
+}
+
+/// Validates initial player count and ensures every player ID is unique.
+fn validate_players(players: &[PlayerInfo]) -> Result<(), Scala40Error> {
+    if players.len() < MIN_PLAYERS || players.len() > MAX_PLAYERS {
+        return Err(Scala40Error::InvalidPlayerCount(players.len()));
+    }
+
+    let mut seen = HashSet::with_capacity(players.len());
+    for player in players {
+        if !seen.insert(player.id.as_str()) {
+            return Err(Scala40Error::DuplicatePlayerId(player.id.clone()));
+        }
+    }
+    Ok(())
+}
+
+/// Flattens multiple card-ID groups while rejecting duplicates across all groups.
+fn flatten_unique_ids(groups: &[Vec<u16>]) -> Result<Vec<u16>, Scala40Error> {
+    let mut flat = Vec::new();
+    let mut seen = HashSet::new();
+
+    for group in groups {
+        for &id in group {
+            if !seen.insert(id) {
+                return Err(Scala40Error::DuplicateCardInAction(id));
+            }
+            flat.push(id);
+        }
+    }
+    Ok(flat)
+}
+
+/// Ensures all card IDs in a single action are unique.
+fn ensure_unique_ids(card_ids: &[u16]) -> Result<Vec<u16>, Scala40Error> {
+    let mut seen = HashSet::with_capacity(card_ids.len());
+    for &id in card_ids {
+        if !seen.insert(id) {
+            return Err(Scala40Error::DuplicateCardInAction(id));
+        }
+    }
+    Ok(card_ids.to_vec())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::{Rank, Suit};
+
+    /// Builds a deterministic two-player game with controlled hands for rule edge-case tests.
+    fn controlled_game(p1_hand: Vec<Card>, p2_hand: Vec<Card>) -> Scala40Game {
+        let mut game = Scala40Game::new(
+            vec![
+                PlayerInfo {
+                    id: "p1".to_string(),
+                    name: "Marco".to_string(),
+                },
+                PlayerInfo {
+                    id: "p2".to_string(),
+                    name: "Giulia".to_string(),
+                },
+            ],
+            7,
+        )
+        .expect("valid test game");
+        game.players[0].hand = p1_hand;
+        game.players[1].hand = p2_hand;
+        game.phase = TurnPhase::Play;
+        game
+    }
+
+    #[test]
+    fn enforces_40_point_opening_and_allows_closing_for_win() {
+        let hand = vec![
+            Card::standard(1, Suit::Hearts, Rank::King),
+            Card::standard(2, Suit::Diamonds, Rank::King),
+            Card::standard(3, Suit::Clubs, Rank::King),
+            Card::standard(4, Suit::Spades, Rank::King),
+            Card::standard(5, Suit::Hearts, Rank::Two),
+        ];
+        let mut game = controlled_game(hand, vec![Card::standard(6, Suit::Clubs, Rank::Five)]);
+
+        let below_40 = game.apply_action(
+            "p1",
+            GameAction::OpenMelds {
+                groups: vec![vec![1, 2, 3]],
+            },
+        );
+        assert_eq!(below_40, Err(Scala40Error::OpeningBelowThreshold(30)));
+
+        game.apply_action(
+            "p1",
+            GameAction::OpenMelds {
+                groups: vec![vec![1, 2, 3, 4]],
+            },
+        )
+        .expect("40-point King poker opens");
+
+        game.apply_action("p1", GameAction::Discard { card_id: 5 })
+            .expect("final discard wins");
+
+        let view = game.view_for("p1").expect("winner view");
+        assert_eq!(view.phase, TurnPhase::GameOver);
+        assert_eq!(view.winner_id.as_deref(), Some("p1"));
+        assert_eq!(view.players[0].wins, 1);
+
+        game.apply_action("p1", GameAction::StartNewRound)
+            .expect("new round deals");
+        let round2 = game.view_for("p1").expect("round 2 view");
+        assert_eq!(round2.round_number, 2);
+        assert_eq!(round2.phase, TurnPhase::Draw);
+        assert_eq!(round2.current_turn_player_id, "p2");
+    }
+
+    #[test]
+    fn joker_recovery_requires_playing_joker_before_discard() {
+        let hand = vec![
+            Card::standard(10, Suit::Spades, Rank::Ace),
+            Card::standard(11, Suit::Hearts, Rank::Nine),
+            Card::standard(12, Suit::Clubs, Rank::Nine),
+            Card::standard(13, Suit::Diamonds, Rank::Four),
+        ];
+        let mut game = controlled_game(hand, vec![Card::standard(20, Suit::Clubs, Rank::Five)]);
+        game.players[0].has_opened = true;
+        game.add_table_meld(
+            super::super::meld::MeldKind::Run,
+            vec![
+                Card::standard(1, Suit::Spades, Rank::Queen),
+                Card::standard(2, Suit::Spades, Rank::King),
+                Card::joker(99),
+            ],
+        );
+
+        game.apply_action(
+            "p1",
+            GameAction::ReplaceJoker {
+                meld_id: 1,
+                joker_id: 99,
+                replacement_id: 10,
+            },
+        )
+        .expect("Ace of Spades recovers Joker");
+
+        assert_eq!(
+            game.apply_action("p1", GameAction::Discard { card_id: 13 }),
+            Err(Scala40Error::MustUseRecoveredJoker)
+        );
+
+        game.apply_action(
+            "p1",
+            GameAction::PlayMeld {
+                card_ids: vec![11, 12, 99],
+            },
+        )
+        .expect("recovered Joker used in new tris");
+
+        game.apply_action("p1", GameAction::Discard { card_id: 13 })
+            .expect("discard succeeds after playing recovered Joker");
+    }
+
+    #[test]
+    fn reshuffles_discard_pile_when_deck_is_empty() {
+        let mut game = controlled_game(
+            vec![Card::standard(1, Suit::Hearts, Rank::Ten)],
+            vec![Card::standard(2, Suit::Clubs, Rank::Ten)],
+        );
+        game.phase = TurnPhase::Draw;
+        game.deck = Deck::default();
+        game.discard_pile = vec![
+            Card::standard(30, Suit::Hearts, Rank::Five),
+            Card::standard(31, Suit::Spades, Rank::Six),
+            Card::standard(32, Suit::Diamonds, Rank::Seven),
+        ];
+
+        game.apply_action("p1", GameAction::DrawFromDeck)
+            .expect("draws from recycled discard pile");
+
+        let view = game.view_for("p1").expect("view");
+        assert_eq!(view.discard_count, 1);
+        assert_eq!(view.discard_top.map(|c| c.id), Some(32));
+        assert_eq!(view.deck_count, 1);
+        assert_eq!(view.my_hand.len(), 2);
+    }
+}
