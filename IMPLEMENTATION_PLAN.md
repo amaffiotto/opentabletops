@@ -61,7 +61,7 @@ Ogni turno è diviso in **3 fasi**:
 ### Fase 0 — Setup Ambiente, AWS SSO e Repository
 - [x] Inizializzare repository Git e `.gitignore` (Rust, Node, Terraform `.tfstate`/`.tfvars`).
 - [x] Configurare **AWS IAM Identity Center (SSO)** + **Budget Alert** e verificare `aws sts get-caller-identity`.
-- [ ] Verificare toolchain locale: `rustup` (+ target `wasm32-unknown-unknown`), `wasm-pack`, `cargo-lambda`, `node`, `terraform`, `aws-cli`.
+- [x] Verificare toolchain locale: `rustup` (+ target `wasm32-unknown-unknown`), `wasm-pack`, `node`, `terraform`, `aws-cli` (`cargo-lambda` in Fase 3).
 
 ### Fase 1 — Motore Rust Scala 40 (`engine/`)
 - [x] Creare modulo `core/` (`Suit`, `Rank`, `Card`, `Deck`, `PlayerId`).
@@ -69,27 +69,28 @@ Ogni turno è diviso in **3 fasi**:
 - [x] Implementare state machine completa della partita (`Scala40Game`: pesca, cala, attacca, sostituisci Jolly, scarta, vittoria, nuova partita).
 - [x] Implementare generazione della vista filtrata `PlayerView` (nasconde le carte degli avversari).
 - [x] Scrivere suite di unit test (`cargo test`) su tutti i casi limite (Jolly, Asso alto/basso, rimescolamento scarti, chiusura).
-- [x] Esporre API minimale via `wasm-bindgen` (pronta per `wasm-pack` appena installato).
+- [x] Esporre API minimale via `wasm-bindgen` e compilare con `wasm-pack`.
 
 ### Fase 2 — Frontend UI Stile Chess.com (`web/`)
-- [ ] Setup Vue 3 + TypeScript + Vite + Tailwind CSS + caricamento modulo WASM.
-- [ ] Design system dark minimalista (ardesia + feltro verde opaco) e carte SVG nitide e leggibili.
-- [ ] Schermata Home / Lobby: inserisci nickname, *"Crea Tavolo"* (genera link d'invito) o entra da link.
-- [ ] Tavolo di gioco: mano ordinabile (per seme o valore), selezione multipla per calare, zona tavolo combinazioni, tallone/scarti, barra laterale stile Chess.com (giocatori, turno, storico mosse).
-- [ ] Modalità test locale (2 tab o simulazione locale) per verificare fluidità e regole prima del deploy.
+- [x] Setup Vue 3 + TypeScript + Vite + Tailwind CSS + caricamento modulo WASM.
+- [x] Design system dark minimalista (ardesia + feltro verde opaco) e carte SVG nitide e leggibili.
+- [x] Lobby stile Gartic Phone (`LobbyEntry.vue` + `WaitingRoom.vue`) con scelta nome e 6 immagini profilo placeholder (`web/public/avatars/`).
+- [x] Tavolo di gioco: mano scrollabile con drag & drop, banner azioni e feedback sonoro/visivo di blocco, combinazioni sul panno e foglio mosse laterale.
+- [x] Suite di test Vitest (`cards`, `avatars`, `network`, `wasmEngine`) e modalità prova locale.
 
 ### Fase 3 — Signaling Serverless Rust + Infrastruttura Terraform (`signaling/` & `infra/`)
-- [ ] Scrivere Lambda Rust per API Gateway WebSocket (`$connect`, `$disconnect`, `create_room`, `join_room`, `signal`).
-- [ ] Scrivere moduli Terraform in `infra/`:
-  - `frontend.tf`: S3 privato + OAC + CloudFront + ACM (`us-east-1`) + Route 53 (`opentabletop.gg`).
-  - `signaling.tf`: DynamoDB (con TTL) + IAM Role minimo per Lambda + Lambda Rust ARM64 + API Gateway WebSocket + CloudWatch Log Groups (7 giorni).
-- [ ] Eseguire `terraform plan` e `terraform apply` con profilo AWS SSO.
+- [x] Scrivere Lambda Rust per API Gateway WebSocket (`$connect`, `$disconnect`, `create_room`, `join_room`, `signal`, `ping`).
+- [x] Scrivere moduli Terraform in `infra/`:
+  - `frontend.tf`: S3 privato + OAC + CloudFront HTTPS (Route 53 + ACM opzionali quando `domain_name` è impostato).
+  - `signaling.tf`: DynamoDB (con TTL 2h) + IAM Role minimo + Lambda Rust ARM64 + API Gateway WebSocket + CloudWatch Log Groups (7 giorni).
+  - `github_oidc.tf`: ruolo OIDC per auto-deploy GitHub Actions su push `main`.
+- [x] Eseguire `terraform plan` e `terraform apply` con profilo AWS SSO.
 
 ### Fase 4 — Rete P2P WebRTC e Primo Test Online tra Amici
-- [ ] Integrare client WebSocket (verso API Gateway) e gestore WebRTC DataChannels (topologia a stella) in `web/src/network/`.
-- [ ] Configurare STUN pubblico (Google/Cloudflare) + predisposizione credenziali TURN (Cloudflare Calls / Metered) per reti 4G/5G.
-- [ ] Gestire riconnessione base (`playerToken` in `sessionStorage` + snapshot Host in `localStorage`).
-- [ ] Build frontend → upload su S3 → invalidazione CloudFront → **prima partita online su `opentabletop.gg`**!
+- [x] Integrare client WebSocket e gestore WebRTC DataChannels (topologia a stella + fallback relay trasparente su WebSocket) in `web/src/network/`.
+- [x] Configurare STUN pubblico (Google/Cloudflare) e reconnect per tab (`peer_id` in `sessionStorage`).
+- [x] Configurare pipeline GitHub Actions CI + OIDC auto-deploy (`.github/workflows/ci.yml`).
+- [x] Build frontend → upload su S3 → invalidazione CloudFront → primo test online 2 giocatori!
 
 ### Fase 5 — Evoluzioni Future (Post-MVP)
 - Punteggio cumulativo Scala 40 (101 / 201) e regole personalizzabili nella lobby.

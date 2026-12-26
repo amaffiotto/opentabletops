@@ -1,0 +1,20 @@
+[package]
+name = "opentabletop-signaling"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "opentabletop-signaling"
+path = "src/main.rs"
+
+[dependencies]
+aws-config = { version = "1", features = ["behavior-version-latest"] }
+aws-sdk-apigatewaymanagement = "1"
+aws-sdk-dynamodb = "1"
+lambda_runtime = "0.13"
+rand = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

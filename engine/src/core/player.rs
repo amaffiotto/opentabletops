@@ -10,4 +10,6 @@ pub type PlayerId = String;
 pub struct PlayerInfo {
     pub id: PlayerId,
     pub name: String,
+    #[serde(default)]
+    pub avatar: String,
 }

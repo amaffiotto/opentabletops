@@ -12,6 +12,8 @@ use super::meld::Meld;
 pub struct PublicPlayerState {
     pub id: PlayerId,
     pub name: String,
+    #[serde(default)]
+    pub avatar: String,
     pub hand_count: usize,
     pub has_opened: bool,
     pub wins: u32,

@@ -1,0 +1,67 @@
+/** Strict protocol types shared between signaling WebSocket and WebRTC P2P data channels. */
+
+import type { GameAction, PlayerView } from '../types/scala40';
+
+export type PeerTransport = 'host' | 'p2p' | 'relay';
+
+export interface LobbyPlayer {
+  id: string;
+  name: string;
+  avatar: string;
+  is_host: boolean;
+  transport: PeerTransport;
+}
+
+export type WireMessage =
+  | {
+      type: 'lobby_sync';
+      room_code: string;
+      host_id: string;
+      players: LobbyPlayer[];
+    }
+  | {
+      type: 'profile_update';
+      peer_id: string;
+      name: string;
+      avatar: string;
+    }
+  | {
+      type: 'player_view';
+      view: PlayerView;
+    }
+  | {
+      type: 'game_action';
+      player_id: string;
+      action: GameAction;
+    }
+  | {
+      type: 'action_error';
+      message: string;
+    };
+
+export type SignalPayload =
+  | { kind: 'sdp'; description: RTCSessionDescriptionInit }
+  | { kind: 'ice'; candidate: RTCIceCandidateInit }
+  | { kind: 'wire'; message: WireMessage };
+
+export type ClientSignalRequest =
+  | { action: 'create_room'; peer_id: string; room_code?: string }
+  | { action: 'join_room'; room_code: string; peer_id: string; name: string; avatar: string }
+  | { action: 'signal'; target_connection_id: string; payload: SignalPayload }
+  | { action: 'ping' };
+
+export type ServerSignalEvent =
+  | { type: 'room_created'; room_code: string; connection_id: string }
+  | { type: 'room_joined'; room_code: string; host_connection_id: string; connection_id: string }
+  | {
+      type: 'peer_joined';
+      room_code: string;
+      peer_id: string;
+      peer_connection_id: string;
+      name: string;
+      avatar: string;
+    }
+  | { type: 'peer_disconnected'; peer_id: string; connection_id: string }
+  | { type: 'signal'; from_connection_id: string; payload: SignalPayload }
+  | { type: 'pong' }
+  | { type: 'error'; message: string };

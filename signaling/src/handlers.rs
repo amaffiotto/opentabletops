@@ -1,0 +1,253 @@
+//! Route dispatchers for API Gateway WebSocket lifecycle and signaling commands.
+
+use aws_config::SdkConfig;
+use aws_sdk_apigatewaymanagement::primitives::Blob;
+use aws_sdk_apigatewaymanagement::Client as ManagementClient;
+use rand::rngs::OsRng;
+
+use crate::error::SignalingError;
+use crate::protocol::{
+    generate_room_code, is_valid_room_code, normalize_room_code, ClientRequest, ServerEvent,
+    WsProxyEvent, WsProxyResponse,
+};
+use crate::store::SignalingStore;
+
+const MAX_CODE_ATTEMPTS: usize = 5;
+
+/// Shared runtime dependencies passed to every Lambda invocation.
+#[derive(Clone)]
+pub struct AppState {
+    pub store: SignalingStore,
+    pub aws_config: SdkConfig,
+}
+
+/// Dispatches an incoming API Gateway WebSocket proxy event to the appropriate route handler.
+pub async fn handle_event(
+    state: &AppState,
+    event: WsProxyEvent,
+) -> Result<WsProxyResponse, SignalingError> {
+    let route = event.request_context.route_key.as_str();
+    match route {
+        "$connect" => Ok(WsProxyResponse::ok()),
+        "$disconnect" => handle_disconnect(state, &event).await,
+        _ => handle_message(state, &event).await,
+    }
+}
+
+/// Cleans up disconnecting connections and notifies the room Host when a Guest leaves.
+async fn handle_disconnect(
+    state: &AppState,
+    event: &WsProxyEvent,
+) -> Result<WsProxyResponse, SignalingError> {
+    let connection_id = &event.request_context.connection_id;
+    let Some(record) = state.store.delete_connection(connection_id).await? else {
+        return Ok(WsProxyResponse::ok());
+    };
+
+    if record.role == "guest" && !record.host_connection_id.is_empty() {
+        let mgmt = build_management_client(state, event);
+        let notice = ServerEvent::PeerDisconnected {
+            peer_id: record.peer_id,
+            connection_id: connection_id.clone(),
+        };
+        let _ = send_event(&mgmt, &record.host_connection_id, &notice).await;
+    }
+    Ok(WsProxyResponse::ok())
+}
+
+/// Parses and executes a JSON signaling command from the `$default` route.
+async fn handle_message(
+    state: &AppState,
+    event: &WsProxyEvent,
+) -> Result<WsProxyResponse, SignalingError> {
+    let mgmt = build_management_client(state, event);
+    let sender_id = &event.request_context.connection_id;
+    let body = event.body.as_deref().unwrap_or("");
+
+    let request: ClientRequest = match serde_json::from_str(body) {
+        Ok(req) => req,
+        Err(_) => {
+            let err = ServerEvent::Error {
+                message: "Messaggio di signaling non valido.".to_string(),
+            };
+            let _ = send_event(&mgmt, sender_id, &err).await;
+            return Ok(WsProxyResponse::ok());
+        }
+    };
+
+    match request {
+        ClientRequest::CreateRoom { peer_id, room_code } => {
+            handle_create_room(state, &mgmt, sender_id, &peer_id, room_code.as_deref()).await?;
+        }
+        ClientRequest::JoinRoom {
+            room_code,
+            peer_id,
+            name,
+            avatar,
+        } => {
+            handle_join_room(
+                state, &mgmt, sender_id, &room_code, &peer_id, &name, &avatar,
+            )
+            .await?;
+        }
+        ClientRequest::Signal {
+            target_connection_id,
+            payload,
+        } => {
+            let relay = ServerEvent::Signal {
+                from_connection_id: sender_id.clone(),
+                payload,
+            };
+            if send_event(&mgmt, &target_connection_id, &relay)
+                .await
+                .is_err()
+            {
+                let err = ServerEvent::Error {
+                    message: "L'altro giocatore non è al momento raggiungibile.".to_string(),
+                };
+                let _ = send_event(&mgmt, sender_id, &err).await;
+            }
+        }
+        ClientRequest::Ping => {
+            let _ = send_event(&mgmt, sender_id, &ServerEvent::Pong).await;
+        }
+    }
+
+    Ok(WsProxyResponse::ok())
+}
+
+/// Creates a new room or reclaims an existing room owned by the same Host `peer_id`.
+async fn handle_create_room(
+    state: &AppState,
+    mgmt: &ManagementClient,
+    sender_id: &str,
+    peer_id: &str,
+    requested_code: Option<&str>,
+) -> Result<(), SignalingError> {
+    let room_code = pick_room_code(&state.store, peer_id, requested_code).await?;
+    state.store.put_room(&room_code, sender_id, peer_id).await?;
+    state
+        .store
+        .put_connection(sender_id, &room_code, peer_id, "host", sender_id)
+        .await?;
+
+    let created = ServerEvent::RoomCreated {
+        room_code,
+        connection_id: sender_id.to_string(),
+    };
+    let _ = send_event(mgmt, sender_id, &created).await;
+    Ok(())
+}
+
+/// Joins an existing room and notifies the room Host about the new or returning Guest.
+async fn handle_join_room(
+    state: &AppState,
+    mgmt: &ManagementClient,
+    sender_id: &str,
+    raw_room_code: &str,
+    peer_id: &str,
+    name: &str,
+    avatar: &str,
+) -> Result<(), SignalingError> {
+    let room_code = normalize_room_code(raw_room_code);
+    let Some(room) = state.store.get_room_host(&room_code).await? else {
+        let err = ServerEvent::Error {
+            message: format!("Stanza {room_code} non trovata o scaduta."),
+        };
+        let _ = send_event(mgmt, sender_id, &err).await;
+        return Ok(());
+    };
+
+    state
+        .store
+        .put_connection(
+            sender_id,
+            &room_code,
+            peer_id,
+            "guest",
+            &room.host_connection_id,
+        )
+        .await?;
+
+    let joined = ServerEvent::RoomJoined {
+        room_code: room_code.clone(),
+        host_connection_id: room.host_connection_id.clone(),
+        connection_id: sender_id.to_string(),
+    };
+    let _ = send_event(mgmt, sender_id, &joined).await;
+
+    let peer_notice = ServerEvent::PeerJoined {
+        room_code,
+        peer_id: peer_id.to_string(),
+        peer_connection_id: sender_id.to_string(),
+        name: name.to_string(),
+        avatar: avatar.to_string(),
+    };
+    if send_event(mgmt, &room.host_connection_id, &peer_notice)
+        .await
+        .is_err()
+    {
+        let err = ServerEvent::Error {
+            message: "L'host della stanza non è più connesso.".to_string(),
+        };
+        let _ = send_event(mgmt, sender_id, &err).await;
+    }
+    Ok(())
+}
+
+/// Reuses a requested room code when unoccupied or owned by `peer_id`, else generates a fresh code.
+async fn pick_room_code(
+    store: &SignalingStore,
+    peer_id: &str,
+    requested_code: Option<&str>,
+) -> Result<String, SignalingError> {
+    if let Some(raw) = requested_code {
+        let candidate = normalize_room_code(raw);
+        if is_valid_room_code(&candidate) {
+            let existing = store.get_room_host(&candidate).await?;
+            let can_reuse = match existing {
+                None => true,
+                Some(room) => room.host_peer_id == peer_id,
+            };
+            if can_reuse {
+                return Ok(candidate);
+            }
+        }
+    }
+
+    for _ in 0..MAX_CODE_ATTEMPTS {
+        let candidate = generate_room_code(&mut OsRng);
+        if store.get_room_host(&candidate).await?.is_none() {
+            return Ok(candidate);
+        }
+    }
+    Ok(generate_room_code(&mut OsRng))
+}
+
+/// Constructs an API Gateway Management API client scoped to the invoking stage endpoint.
+fn build_management_client(state: &AppState, event: &WsProxyEvent) -> ManagementClient {
+    let endpoint = format!(
+        "https://{}/{}",
+        event.request_context.domain_name, event.request_context.stage
+    );
+    let config = aws_sdk_apigatewaymanagement::config::Builder::from(&state.aws_config)
+        .endpoint_url(endpoint)
+        .build();
+    ManagementClient::from_conf(config)
+}
+
+/// Serializes and sends a `ServerEvent` payload to a single WebSocket connection.
+async fn send_event(
+    mgmt: &ManagementClient,
+    connection_id: &str,
+    event: &ServerEvent,
+) -> Result<(), SignalingError> {
+    let bytes = serde_json::to_vec(event)?;
+    mgmt.post_to_connection()
+        .connection_id(connection_id)
+        .data(Blob::new(bytes))
+        .send()
+        .await
+        .map_err(|err| SignalingError::PostToConnection(err.to_string()))?;
+    Ok(())
+}

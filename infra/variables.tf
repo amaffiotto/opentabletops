@@ -1,0 +1,35 @@
+variable "aws_region" {
+  description = "Primary AWS region for S3, API Gateway, Lambda, and DynamoDB."
+  type        = string
+  default     = "eu-central-1"
+}
+
+variable "aws_profile" {
+  description = "AWS IAM Identity Center (SSO) CLI profile name."
+  type        = string
+  default     = "opentabletop-dev"
+}
+
+variable "project_name" {
+  description = "Short prefix used to name AWS resources."
+  type        = string
+  default     = "opentabletop"
+}
+
+variable "domain_name" {
+  description = "Optional custom domain managed in Route 53. Leave empty to use the free CloudFront HTTPS domain."
+  type        = string
+  default     = ""
+}
+
+variable "lambda_zip_path" {
+  description = "Path to the compiled ARM64 Rust Lambda bootstrap zip archive."
+  type        = string
+  default     = "../target/lambda/opentabletop-signaling/bootstrap.zip"
+}
+
+variable "github_repo" {
+  description = "GitHub owner/repository allowed to deploy from the main branch via OIDC."
+  type        = string
+  default     = "amaffiotto/opentabletop.gg"
+}

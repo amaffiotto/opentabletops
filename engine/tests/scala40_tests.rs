@@ -12,10 +12,12 @@ fn two_players() -> Vec<PlayerInfo> {
         PlayerInfo {
             id: "p1".to_string(),
             name: "Marco".to_string(),
+            avatar: "avatar-1".to_string(),
         },
         PlayerInfo {
             id: "p2".to_string(),
             name: "Giulia".to_string(),
+            avatar: "avatar-2".to_string(),
         },
     ]
 }
@@ -152,6 +154,7 @@ fn initial_deal_and_turn_rotation_hide_opponent_cards() {
     assert_eq!(p1_view.deck_count, 108 - 26 - 1);
     assert_eq!(p1_view.phase, TurnPhase::Draw);
     assert_eq!(p1_view.current_turn_player_id, "p1");
+    assert_eq!(p1_view.players[0].avatar, "avatar-1");
     assert_ne!(p1_view.my_hand, p2_view.my_hand);
 
     assert_eq!(

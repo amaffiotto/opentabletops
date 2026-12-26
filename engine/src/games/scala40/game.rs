@@ -24,6 +24,7 @@ const MAX_RECENT_EVENTS: usize = 30;
 struct PlayerState {
     id: PlayerId,
     name: String,
+    avatar: String,
     hand: Vec<Card>,
     has_opened: bool,
     wins: u32,
@@ -56,6 +57,7 @@ impl Scala40Game {
             .map(|info| PlayerState {
                 id: info.id,
                 name: info.name,
+                avatar: info.avatar,
                 hand: Vec::new(),
                 has_opened: false,
                 wins: 0,
@@ -132,6 +134,7 @@ impl Scala40Game {
             .map(|p| PublicPlayerState {
                 id: p.id.clone(),
                 name: p.name.clone(),
+                avatar: p.avatar.clone(),
                 hand_count: p.hand.len(),
                 has_opened: p.has_opened,
                 wins: p.wins,
@@ -534,10 +537,12 @@ mod tests {
                 PlayerInfo {
                     id: "p1".to_string(),
                     name: "Marco".to_string(),
+                    avatar: "avatar-1".to_string(),
                 },
                 PlayerInfo {
                     id: "p2".to_string(),
                     name: "Giulia".to_string(),
+                    avatar: "avatar-2".to_string(),
                 },
             ],
             7,
