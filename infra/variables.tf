@@ -33,3 +33,9 @@ variable "github_repo" {
   type        = string
   default     = "amaffiotto/opentabletop.gg"
 }
+
+variable "github_oidc_repo_sub" {
+  description = "GitHub owner@id/repo@id immutable OIDC subject identifier allowed to deploy from main."
+  type        = string
+  default     = "amaffiotto@231421723/opentabletop.gg@1512987571"
+}
