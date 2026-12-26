@@ -56,7 +56,7 @@ async function shareInviteLink(): Promise<void> {
   }
   try {
     await navigator.share({
-      title: 'Scala 40 — opentabletop.gg',
+      title: 'Scala 40 — opentabletops.com',
       text: t.value.waiting.shareText(props.roomCode),
       url: inviteUrl.value,
     });

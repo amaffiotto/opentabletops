@@ -21,7 +21,9 @@ resource "aws_iam_role" "github_deploy" {
             "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
             "token.actions.githubusercontent.com:sub" = [
               "repo:${var.github_repo}:ref:refs/heads/main",
-              "repo:${var.github_oidc_repo_sub}:ref:refs/heads/main"
+              "repo:${var.github_oidc_repo_sub}:ref:refs/heads/main",
+              "repo:amaffiotto/opentabletops.com:ref:refs/heads/main",
+              "repo:amaffiotto@231421723/opentabletops.com@1512987571:ref:refs/heads/main"
             ]
           }
         }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Card, Meld, Rank, Suit } from '../types/scala40';
+import { sortHand } from '../utils/cards';
 import {
   canAttachCardToMeld,
   evaluateSelectionPoints,
@@ -79,5 +80,20 @@ describe('client-side Scala 40 meld scoring and table hints', () => {
     expect(canAttachCardToMeld(runWithJoker, std(14, 'hearts', 'six'))).toBe(false);
     expect(findReplaceableJokerId(runWithJoker, std(15, 'clubs', 'nine'))).toBe(99);
     expect(findReplaceableJokerId(runWithJoker, std(16, 'spades', 'nine'))).toBeNull();
+  });
+
+  it('sorts hands by suit and by rank with Jokers placed last without mutating input', () => {
+    const hand: Card[] = [
+      joker(10),
+      std(1, 'spades', 'two'),
+      std(2, 'hearts', 'king'),
+      std(3, 'hearts', 'ace'),
+      std(4, 'clubs', 'two'),
+      joker(9),
+    ];
+    const originalIds = hand.map((c) => c.id);
+    expect(sortHand(hand, 'suit').map((c) => c.id)).toEqual([3, 2, 4, 1, 9, 10]);
+    expect(sortHand(hand, 'rank').map((c) => c.id)).toEqual([3, 4, 1, 2, 9, 10]);
+    expect(hand.map((c) => c.id)).toEqual(originalIds);
   });
 });

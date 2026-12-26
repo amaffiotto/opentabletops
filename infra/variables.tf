@@ -19,7 +19,7 @@ variable "project_name" {
 variable "domain_name" {
   description = "Optional custom domain managed in Route 53. Leave empty to use the free CloudFront HTTPS domain."
   type        = string
-  default     = ""
+  default     = "opentabletops.com"
 }
 
 variable "lambda_zip_path" {

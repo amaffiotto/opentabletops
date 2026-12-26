@@ -7,19 +7,22 @@ use rand::rngs::OsRng;
 
 use crate::error::SignalingError;
 use crate::protocol::{
-    generate_room_code, is_valid_room_code, normalize_room_code, ClientRequest, ServerEvent,
-    StoredGuest, WsProxyEvent, WsProxyResponse,
+    can_relay_signal, generate_room_code, is_origin_allowed, is_valid_peer_id, is_valid_room_code,
+    is_within_body_limit, normalize_room_code, sanitize_avatar_id, sanitize_player_name,
+    ClientRequest, ServerEvent, StoredGuest, WsProxyEvent, WsProxyResponse,
 };
 use crate::store::SignalingStore;
 
 const MAX_CODE_ATTEMPTS: usize = 5;
-const MAX_STORED_GUESTS: usize = 8;
+const MAX_STORED_GUESTS: usize = 6;
+const MAX_CONN_ID_LEN: usize = 64;
 
 /// Shared runtime dependencies passed to every Lambda invocation.
 #[derive(Clone)]
 pub struct AppState {
     pub store: SignalingStore,
     pub aws_config: SdkConfig,
+    pub allowed_origins: Vec<String>,
 }
 
 /// Dispatches an incoming API Gateway WebSocket proxy event to the appropriate route handler.
@@ -29,7 +32,12 @@ pub async fn handle_event(
 ) -> Result<WsProxyResponse, SignalingError> {
     let route = event.request_context.route_key.as_str();
     match route {
-        "$connect" => Ok(WsProxyResponse::ok()),
+        "$connect" => {
+            if !is_origin_allowed(&event.headers, &state.allowed_origins) {
+                return Ok(WsProxyResponse::forbidden());
+            }
+            Ok(WsProxyResponse::ok())
+        }
         "$disconnect" => handle_disconnect(state, &event).await,
         _ => handle_message(state, &event).await,
     }
@@ -88,6 +96,13 @@ async fn handle_message(
     let mgmt = build_management_client(state, event);
     let sender_id = &event.request_context.connection_id;
     let body = event.body.as_deref().unwrap_or("");
+    if !is_within_body_limit(body) {
+        let err = ServerEvent::Error {
+            message: "Messaggio troppo grande.".to_string(),
+        };
+        let _ = send_event(&mgmt, sender_id, &err).await;
+        return Ok(WsProxyResponse::ok());
+    }
 
     let request: ClientRequest = match serde_json::from_str(body) {
         Ok(req) => req,
@@ -122,19 +137,7 @@ async fn handle_message(
             target_connection_id,
             payload,
         } => {
-            let relay = ServerEvent::Signal {
-                from_connection_id: sender_id.clone(),
-                payload,
-            };
-            if send_event(&mgmt, &target_connection_id, &relay)
-                .await
-                .is_err()
-            {
-                let err = ServerEvent::Error {
-                    message: "L'altro giocatore non è al momento raggiungibile.".to_string(),
-                };
-                let _ = send_event(&mgmt, sender_id, &err).await;
-            }
+            handle_signal(state, &mgmt, sender_id, &target_connection_id, payload).await?;
         }
         ClientRequest::Ping => {
             let _ = send_event(&mgmt, sender_id, &ServerEvent::Pong).await;
@@ -144,12 +147,62 @@ async fn handle_message(
     Ok(WsProxyResponse::ok())
 }
 
+/// Relays a signaling frame only between the Host and a Guest seated in the same room.
+async fn handle_signal(
+    state: &AppState,
+    mgmt: &ManagementClient,
+    sender_id: &str,
+    target_connection_id: &str,
+    payload: serde_json::Value,
+) -> Result<(), SignalingError> {
+    if sender_id == target_connection_id
+        || target_connection_id.is_empty()
+        || target_connection_id.len() > MAX_CONN_ID_LEN
+    {
+        return Ok(());
+    }
+
+    let (Some(sender), Some(target)) = (
+        state.store.get_connection(sender_id).await?,
+        state.store.get_connection(target_connection_id).await?,
+    ) else {
+        return Ok(());
+    };
+
+    if !can_relay_signal(
+        &sender.room_code,
+        &sender.role,
+        &target.room_code,
+        &target.role,
+    ) {
+        return Ok(());
+    }
+
+    let relay = ServerEvent::Signal {
+        from_connection_id: sender_id.to_string(),
+        payload,
+    };
+    if send_event(mgmt, target_connection_id, &relay)
+        .await
+        .is_err()
+    {
+        let err = ServerEvent::Error {
+            message: "L'altro giocatore non è al momento raggiungibile.".to_string(),
+        };
+        let _ = send_event(mgmt, sender_id, &err).await;
+    }
+    Ok(())
+}
+
 /// Deletes a room when explicitly closed by its owning Host `peer_id`.
 async fn handle_close_room(
     state: &AppState,
     raw_room_code: &str,
     peer_id: &str,
 ) -> Result<(), SignalingError> {
+    if !is_valid_peer_id(peer_id) {
+        return Ok(());
+    }
     let room_code = normalize_room_code(raw_room_code);
     let Some(room) = state.store.get_room_host(&room_code).await? else {
         return Ok(());
@@ -168,6 +221,13 @@ async fn handle_create_room(
     peer_id: &str,
     requested_code: Option<&str>,
 ) -> Result<(), SignalingError> {
+    if !is_valid_peer_id(peer_id) {
+        let err = ServerEvent::Error {
+            message: "Identificativo giocatore non valido.".to_string(),
+        };
+        let _ = send_event(mgmt, sender_id, &err).await;
+        return Ok(());
+    }
     let room_code = pick_room_code(&state.store, peer_id, requested_code).await?;
     let existing = state.store.get_room_host(&room_code).await?;
     let prior_guests = match existing {
@@ -271,6 +331,15 @@ async fn handle_join_room(
     name: &str,
     avatar: &str,
 ) -> Result<(), SignalingError> {
+    if !is_valid_peer_id(peer_id) {
+        let err = ServerEvent::Error {
+            message: "Identificativo giocatore non valido.".to_string(),
+        };
+        let _ = send_event(mgmt, sender_id, &err).await;
+        return Ok(());
+    }
+    let clean_name = sanitize_player_name(name);
+    let clean_avatar = sanitize_avatar_id(avatar);
     let room_code = normalize_room_code(raw_room_code);
     let Some(room) = state.store.get_room_host(&room_code).await? else {
         let err = ServerEvent::Error {
@@ -286,8 +355,8 @@ async fn handle_join_room(
         guests.push(StoredGuest {
             peer_id: peer_id.to_string(),
             connection_id: sender_id.to_string(),
-            name: name.to_string(),
-            avatar: avatar.to_string(),
+            name: clean_name.clone(),
+            avatar: clean_avatar.clone(),
         });
     }
 
@@ -322,8 +391,8 @@ async fn handle_join_room(
         room_code,
         peer_id: peer_id.to_string(),
         peer_connection_id: sender_id.to_string(),
-        name: name.to_string(),
-        avatar: avatar.to_string(),
+        name: clean_name,
+        avatar: clean_avatar,
     };
     // Best-effort: if the Host is temporarily backgrounded on mobile, sync happens on reconnect.
     let _ = send_event(mgmt, &room.host_connection_id, &peer_notice).await;

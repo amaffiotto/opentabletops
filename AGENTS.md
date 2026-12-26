@@ -1,12 +1,12 @@
-# AGENTS.md — opentabletop.gg
+# AGENTS.md — opentabletops.com
 
-Istruzioni operative e standard di codice per qualsiasi agente AI o sviluppatore che lavora su **opentabletop.gg**.
+Istruzioni operative e standard di codice per qualsiasi agente AI o sviluppatore che lavora su **opentabletops.com**.
 
 ---
 
 ## 1. Visione del Progetto
 
-**opentabletop.gg** è una piattaforma web per giochi di carte classici (a partire da **Scala 40**, poi **Poker**, **Scopa**, ecc.) con:
+**opentabletops.com** è una piattaforma web per giochi di carte classici (a partire da **Scala 40**, poi **Poker**, **Scopa**, ecc.) con:
 - **Interfaccia minimalista stile Chess.com** (dark mode pulita, layout a 2 colonne, zero rumore visivo, responsiva PC/mobile).
 - **Architettura Zero-Server di Gioco (P2P WebRTC)**: l'Host della stanza esegue il motore di gioco autorevole direttamente nel proprio browser via **Rust → WebAssembly**.
 - **Infrastruttura AWS Serverless** gestita interamente con **Terraform** (Route 53, ACM, CloudFront, S3 privato con OAC, API Gateway WebSocket, Lambda in Rust, DynamoDB con TTL).
@@ -16,10 +16,11 @@ Istruzioni operative e standard di codice per qualsiasi agente AI o sviluppatore
 ## 2. Struttura del Repository
 
 ```text
-opentabletop.gg/
+opentabletops.com/
 ├── .github/workflows/ci.yml  # CI checks + auto-deploy OIDC (S3/CloudFront & Lambda)
 ├── AGENTS.md                 # Questo file (regole e convenzioni)
 ├── Cargo.toml                # Workspace Rust (engine + signaling)
+├── LICENSE                   # Licenza open-source GNU AGPLv3 (codice sorgente)
 ├── README.md                 # Panoramica del progetto in inglese e albero cartelle
 ├── engine/                   # Crate Rust: core carte + regole giochi (compila in WASM)
 │   ├── src/

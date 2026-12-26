@@ -78,11 +78,16 @@ resource "aws_lambda_function" "signaling" {
   filename         = var.lambda_zip_path
   source_code_hash = filebase64sha256(var.lambda_zip_path)
   memory_size      = 128
-  timeout          = 10
+  timeout          = 3
 
   environment {
     variables = {
       TABLE_NAME = aws_dynamodb_table.signaling.name
+      ALLOWED_ORIGINS = join(",", compact([
+        "https://${aws_cloudfront_distribution.web.domain_name}",
+        var.domain_name != "" ? "https://${var.domain_name}" : "",
+        var.domain_name != "" ? "https://www.${var.domain_name}" : ""
+      ]))
     }
   }
 
@@ -90,6 +95,10 @@ resource "aws_lambda_function" "signaling" {
     aws_cloudwatch_log_group.signaling_lambda,
     aws_iam_role_policy.signaling_lambda
   ]
+
+  lifecycle {
+    ignore_changes = [filename, source_code_hash]
+  }
 }
 
 resource "aws_apigatewayv2_api" "signaling" {
@@ -127,6 +136,12 @@ resource "aws_apigatewayv2_stage" "prod" {
   api_id      = aws_apigatewayv2_api.signaling.id
   name        = "prod"
   auto_deploy = true
+
+  default_route_settings {
+    throttling_burst_limit = 40
+    throttling_rate_limit  = 20
+    data_trace_enabled     = false
+  }
 
   depends_on = [
     aws_apigatewayv2_route.connect,

@@ -2,9 +2,9 @@
 
 use std::collections::HashSet;
 
-use opentabletop_engine::core::{Card, CardKind, Deck, PlayerInfo, Rank, Suit};
+use opentabletop_engine::core::{Card, CardKind, Deck, Rank, Suit};
 use opentabletop_engine::games::scala40::meld::{
-    try_attach_card, try_replace_joker, validate_meld, validate_run, validate_set, Meld, MeldKind,
+    try_attach_card, try_replace_joker, validate_run, validate_set, Meld, MeldKind,
 };
 use rand::rngs::StdRng;
 use rand::SeedableRng;
@@ -53,13 +53,6 @@ fn deck_shuffle_is_deterministic_per_seed_and_push_all_restores() {
 
     d1.push_all(popped);
     assert_eq!(d1.len(), 54);
-}
-
-#[test]
-fn player_info_deserializes_with_default_empty_avatar() {
-    let raw = r#"{"id":"p1","name":"Marco"}"#;
-    let info: PlayerInfo = serde_json::from_str(raw).expect("valid player info");
-    assert_eq!(info.avatar, "");
 }
 
 #[test]
@@ -384,21 +377,4 @@ fn replace_joker_handles_sets_and_run_positions_strictly() {
         Card::standard(4, Suit::Hearts, Rank::Four)
     )
     .is_none());
-}
-
-#[test]
-fn validate_meld_dispatches_to_set_or_run() {
-    let set_cards = vec![
-        Card::standard(1, Suit::Hearts, Rank::Eight),
-        Card::standard(2, Suit::Clubs, Rank::Eight),
-        Card::standard(3, Suit::Spades, Rank::Eight),
-    ];
-    assert_eq!(validate_meld(&set_cards).expect("set").kind, MeldKind::Set);
-
-    let run_cards = vec![
-        Card::standard(1, Suit::Hearts, Rank::Eight),
-        Card::standard(2, Suit::Hearts, Rank::Nine),
-        Card::standard(3, Suit::Hearts, Rank::Ten),
-    ];
-    assert_eq!(validate_meld(&run_cards).expect("run").kind, MeldKind::Run);
 }

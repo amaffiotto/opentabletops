@@ -140,6 +140,23 @@ impl SignalingStore {
         Ok(())
     }
 
+    /// Looks up metadata for an active WebSocket connection without deleting it.
+    pub async fn get_connection(
+        &self,
+        connection_id: &str,
+    ) -> Result<Option<ConnectionRecord>, SignalingError> {
+        let output = self
+            .client
+            .get_item()
+            .table_name(&self.table_name)
+            .key("pk", AttributeValue::S(conn_pk(connection_id)))
+            .send()
+            .await
+            .map_err(|err| SignalingError::DynamoDb(err.to_string()))?;
+
+        Ok(output.item.as_ref().map(parse_connection_record))
+    }
+
     /// Fetches and deletes the stored metadata for a disconnecting connection.
     pub async fn delete_connection(
         &self,
@@ -163,15 +180,17 @@ impl SignalingStore {
             .await
             .map_err(|err| SignalingError::DynamoDb(err.to_string()))?;
 
-        let Some(item) = output.item else {
-            return Ok(None);
-        };
-        Ok(Some(ConnectionRecord {
-            room_code: read_string_attr(&item, "room_code").unwrap_or_default(),
-            peer_id: read_string_attr(&item, "peer_id").unwrap_or_default(),
-            role: read_string_attr(&item, "role").unwrap_or_default(),
-            host_connection_id: read_string_attr(&item, "host_connection_id").unwrap_or_default(),
-        }))
+        Ok(output.item.as_ref().map(parse_connection_record))
+    }
+}
+
+/// Converts a raw DynamoDB connection item map into a typed `ConnectionRecord`.
+fn parse_connection_record(item: &HashMap<String, AttributeValue>) -> ConnectionRecord {
+    ConnectionRecord {
+        room_code: read_string_attr(item, "room_code").unwrap_or_default(),
+        peer_id: read_string_attr(item, "peer_id").unwrap_or_default(),
+        role: read_string_attr(item, "role").unwrap_or_default(),
+        host_connection_id: read_string_attr(item, "host_connection_id").unwrap_or_default(),
     }
 }
 

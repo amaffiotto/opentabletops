@@ -51,7 +51,7 @@ async function copyRoomLink(): Promise<void> {
           class="w-8 h-6 lg:w-9 lg:h-7 object-contain shrink-0 select-none"
         />
         <span class="font-extrabold text-sm lg:text-[15px] tracking-tight text-white leading-tight truncate">
-          opentabletop.gg
+          opentabletops.com
         </span>
       </button>
 

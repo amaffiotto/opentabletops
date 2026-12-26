@@ -1,5 +1,5 @@
 output "website_url" {
-  description = "HTTPS URL of the deployed opentabletop.gg web app."
+  description = "HTTPS URL of the deployed opentabletops.com web app."
   value       = var.domain_name != "" ? "https://${var.domain_name}" : "https://${aws_cloudfront_distribution.web.domain_name}"
 }
 

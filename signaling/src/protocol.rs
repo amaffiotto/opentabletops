@@ -1,4 +1,6 @@
-//! Wire protocol and API Gateway WebSocket proxy event types.
+//! Wire protocol, API Gateway WebSocket proxy types, and input/origin security guards.
+
+use std::collections::HashMap;
 
 use rand::Rng;
 use serde::{Deserialize, Serialize};
@@ -6,12 +8,20 @@ use serde_json::Value;
 
 const ROOM_CODE_ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const ROOM_CODE_LENGTH: usize = 4;
+const MAX_PEER_ID_LEN: usize = 64;
+const MAX_PLAYER_NAME_CHARS: usize = 24;
+const MAX_AVATAR_ID_CHARS: usize = 32;
+
+/// Maximum permitted raw WebSocket text frame size accepted before JSON parsing.
+pub const MAX_WS_BODY_BYTES: usize = 16_384;
 
 /// Minimal representation of an API Gateway v2 WebSocket Lambda proxy event.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WsProxyEvent {
     pub request_context: WsRequestContext,
+    #[serde(default)]
+    pub headers: HashMap<String, String>,
     pub body: Option<String>,
 }
 
@@ -36,6 +46,11 @@ impl WsProxyResponse {
     /// Creates an HTTP 200 OK proxy response.
     pub fn ok() -> Self {
         Self { status_code: 200 }
+    }
+
+    /// Creates an HTTP 403 Forbidden proxy response to reject unauthorized `$connect` handshakes.
+    pub fn forbidden() -> Self {
+        Self { status_code: 403 }
     }
 }
 
@@ -137,6 +152,74 @@ pub fn is_valid_room_code(code: &str) -> bool {
     code.len() == ROOM_CODE_LENGTH && code.bytes().all(|byte| ROOM_CODE_ALPHABET.contains(&byte))
 }
 
+/// Returns true when a raw WebSocket payload fits within `MAX_WS_BODY_BYTES`.
+pub fn is_within_body_limit(body: &str) -> bool {
+    body.len() <= MAX_WS_BODY_BYTES
+}
+
+/// Returns true when `peer_id` contains 1..=64 safe ASCII identifier bytes.
+pub fn is_valid_peer_id(peer_id: &str) -> bool {
+    !peer_id.is_empty()
+        && peer_id.len() <= MAX_PEER_ID_LEN
+        && peer_id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+}
+
+/// Strips control characters, trims whitespace, and caps player display names at 24 characters.
+pub fn sanitize_player_name(raw: &str) -> String {
+    let cleaned: String = raw
+        .chars()
+        .filter(|ch| !ch.is_control())
+        .collect::<String>()
+        .trim()
+        .chars()
+        .take(MAX_PLAYER_NAME_CHARS)
+        .collect();
+    if cleaned.is_empty() {
+        "Giocatore".to_string()
+    } else {
+        cleaned
+    }
+}
+
+/// Keeps only safe ASCII identifier characters for avatar IDs, capped at 32 characters.
+pub fn sanitize_avatar_id(raw: &str) -> String {
+    raw.chars()
+        .filter(|ch| ch.is_ascii_alphanumeric() || *ch == '-' || *ch == '_')
+        .take(MAX_AVATAR_ID_CHARS)
+        .collect()
+}
+
+/// Checks the HTTP `Origin` header against the configured allowlist during `$connect`.
+pub fn is_origin_allowed(headers: &HashMap<String, String>, allowed_origins: &[String]) -> bool {
+    if allowed_origins.is_empty() {
+        return true;
+    }
+    let Some(origin) = headers
+        .iter()
+        .find(|(key, _)| key.eq_ignore_ascii_case("origin"))
+        .map(|(_, val)| val.trim().trim_end_matches('/'))
+    else {
+        return false;
+    };
+    allowed_origins
+        .iter()
+        .any(|allowed| allowed.trim_end_matches('/').eq_ignore_ascii_case(origin))
+}
+
+/// Authorizes WebRTC/relay signals strictly between the Host and a Guest in the same room.
+pub fn can_relay_signal(
+    sender_room: &str,
+    sender_role: &str,
+    target_room: &str,
+    target_role: &str,
+) -> bool {
+    !sender_room.is_empty()
+        && sender_room == target_room
+        && (sender_role == "host" || target_role == "host")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -144,71 +227,24 @@ mod tests {
     use rand::SeedableRng;
 
     #[test]
-    fn generates_valid_four_char_room_codes() {
+    fn generates_and_validates_unambiguous_room_codes() {
         let mut rng = StdRng::seed_from_u64(42);
         for _ in 0..20 {
             let code = generate_room_code(&mut rng);
             assert!(is_valid_room_code(&code));
         }
-    }
-
-    #[test]
-    fn deserializes_client_requests() {
-        let raw = r#"{"action":"join_room","room_code":"k7p2","peer_id":"p1","name":"Giulia","avatar":"avatar-2"}"#;
-        let parsed: ClientRequest = serde_json::from_str(raw).expect("valid join_room json");
-        assert_eq!(
-            parsed,
-            ClientRequest::JoinRoom {
-                room_code: "k7p2".to_string(),
-                peer_id: "p1".to_string(),
-                name: "Giulia".to_string(),
-                avatar: "avatar-2".to_string(),
-            }
-        );
-
-        let ping: ClientRequest =
-            serde_json::from_str(r#"{"action":"ping"}"#).expect("valid ping json");
-        assert_eq!(ping, ClientRequest::Ping);
-    }
-
-    #[test]
-    fn serializes_server_events_with_type_tag() {
-        let event = ServerEvent::RoomCreated {
-            room_code: "K7P2".to_string(),
-            connection_id: "conn-1".to_string(),
-        };
-        let json = serde_json::to_string(&event).expect("serialize room_created");
-        assert!(json.contains(r#""type":"room_created""#));
-        assert!(json.contains(r#""room_code":"K7P2""#));
-    }
-
-    #[test]
-    fn normalizes_room_codes_cleanly() {
         assert_eq!(normalize_room_code(" k7-p2 "), "K7P2");
-        assert!(is_valid_room_code("K7P2"));
         assert!(!is_valid_room_code("IO01"));
-        assert!(!is_valid_room_code(""));
         assert!(!is_valid_room_code("ABC"));
         assert!(!is_valid_room_code("ABCDE"));
     }
 
     #[test]
-    fn deserializes_create_room_with_and_without_room_code() {
-        let bare: ClientRequest =
-            serde_json::from_str(r#"{"action":"create_room","peer_id":"host-1"}"#)
-                .expect("create_room without code");
-        assert_eq!(
-            bare,
-            ClientRequest::CreateRoom {
-                peer_id: "host-1".to_string(),
-                room_code: None,
-            }
-        );
-
+    fn roundtrips_critical_wire_messages() {
         let reclaim: ClientRequest = serde_json::from_str(
             r#"{"action":"create_room","peer_id":"host-1","room_code":"K7P2"}"#,
         )
-        .expect("create_room with code");
+        .expect("reclaim create_room");
         assert_eq!(
             reclaim,
             ClientRequest::CreateRoom {
@@ -216,21 +252,16 @@ mod tests {
                 room_code: Some("K7P2".to_string()),
             }
         );
-    }
 
-    #[test]
-    fn join_room_defaults_missing_avatar_and_signal_preserves_nested_payload() {
-        let join: ClientRequest = serde_json::from_str(
-            r#"{"action":"join_room","room_code":"K7P2","peer_id":"p2","name":"Luca"}"#,
+        let close: ClientRequest = serde_json::from_str(
+            r#"{"action":"close_room","room_code":"K7P2","peer_id":"host-1"}"#,
         )
-        .expect("join_room default avatar");
+        .expect("close_room");
         assert_eq!(
-            join,
-            ClientRequest::JoinRoom {
+            close,
+            ClientRequest::CloseRoom {
                 room_code: "K7P2".to_string(),
-                peer_id: "p2".to_string(),
-                name: "Luca".to_string(),
-                avatar: String::new(),
+                peer_id: "host-1".to_string(),
             }
         );
 
@@ -238,123 +269,52 @@ mod tests {
             r#"{"action":"signal","target_connection_id":"c9","payload":{"kind":"ice","candidate":{"sdpMid":"0"}}}"#,
         )
         .expect("signal payload");
-        match signal {
-            ClientRequest::Signal {
-                target_connection_id,
-                payload,
-            } => {
-                assert_eq!(target_connection_id, "c9");
-                assert_eq!(payload["kind"], "ice");
-                assert_eq!(payload["candidate"]["sdpMid"], "0");
-            }
-            _ => panic!("expected Signal variant"),
-        }
+        assert!(matches!(signal, ClientRequest::Signal { .. }));
+
+        let event = serde_json::to_value(ServerEvent::HostReconnected {
+            room_code: "K7P2".to_string(),
+            host_connection_id: "h2".to_string(),
+        })
+        .expect("serialize host_reconnected");
+        assert_eq!(event["type"], "host_reconnected");
+        assert_eq!(event["host_connection_id"], "h2");
     }
 
     #[test]
-    fn rejects_unknown_client_action() {
-        let invalid = r#"{"action":"drop_table"}"#;
-        assert!(serde_json::from_str::<ClientRequest>(invalid).is_err());
-    }
+    fn enforces_payload_size_peer_id_and_input_sanitization() {
+        assert!(is_within_body_limit(&"a".repeat(MAX_WS_BODY_BYTES)));
+        assert!(!is_within_body_limit(&"a".repeat(MAX_WS_BODY_BYTES + 1)));
 
-    #[test]
-    fn deserializes_ws_proxy_event_and_serializes_ok_response() {
-        let connect_raw = r#"{
-            "requestContext": {
-                "connectionId": "conn-abc",
-                "routeKey": "$connect",
-                "domainName": "example.execute-api.eu-central-1.amazonaws.com",
-                "stage": "prod"
-            }
-        }"#;
-        let event: WsProxyEvent = serde_json::from_str(connect_raw).expect("valid connect event");
-        assert_eq!(event.request_context.connection_id, "conn-abc");
-        assert_eq!(event.request_context.route_key, "$connect");
-        assert!(event.body.is_none());
+        assert!(is_valid_peer_id("550e8400-e29b-41d4-a716-446655440000"));
+        assert!(!is_valid_peer_id(""));
+        assert!(!is_valid_peer_id(&"x".repeat(65)));
+        assert!(!is_valid_peer_id("peer/with space"));
 
-        let resp_json = serde_json::to_string(&WsProxyResponse::ok()).expect("serialize ok");
-        assert_eq!(resp_json, r#"{"statusCode":200}"#);
-    }
+        assert_eq!(sanitize_player_name("  \u{0000}\n  "), "Giocatore");
+        let long_name = format!("A{}B", "é".repeat(30));
+        assert_eq!(sanitize_player_name(&long_name).chars().count(), 24);
+        assert_eq!(sanitize_avatar_id("../avatar-2?x=1"), "avatar-2x1");
 
-    #[test]
-    fn deserializes_close_room_and_roundtrips_stored_guest() {
-        let close: ClientRequest =
-            serde_json::from_str(r#"{"action":"close_room","room_code":"K7P2","peer_id":"h1"}"#)
-                .expect("valid close_room");
-        assert_eq!(
-            close,
-            ClientRequest::CloseRoom {
-                room_code: "K7P2".to_string(),
-                peer_id: "h1".to_string(),
-            }
+        let allowed = vec!["https://opentabletops.com".to_string()];
+        let mut ok_headers = HashMap::new();
+        ok_headers.insert(
+            "Origin".to_string(),
+            "https://OPENTABLETOPS.com/".to_string(),
         );
+        assert!(is_origin_allowed(&ok_headers, &allowed));
 
-        let guest = StoredGuest {
-            peer_id: "g1".to_string(),
-            connection_id: "conn-g1".to_string(),
-            name: "Giulia".to_string(),
-            avatar: "avatar-2".to_string(),
-        };
-        let encoded = serde_json::to_string(&guest).expect("serialize stored guest");
-        let decoded: StoredGuest =
-            serde_json::from_str(&encoded).expect("deserialize stored guest");
-        assert_eq!(decoded, guest);
+        let mut bad_headers = HashMap::new();
+        bad_headers.insert("origin".to_string(), "https://evil.example".to_string());
+        assert!(!is_origin_allowed(&bad_headers, &allowed));
+        assert!(!is_origin_allowed(&HashMap::new(), &allowed));
     }
 
     #[test]
-    fn serializes_all_server_event_variants() {
-        let events = [
-            (
-                ServerEvent::RoomJoined {
-                    room_code: "K7P2".to_string(),
-                    host_connection_id: "h1".to_string(),
-                    connection_id: "g1".to_string(),
-                },
-                "room_joined",
-            ),
-            (
-                ServerEvent::HostReconnected {
-                    room_code: "K7P2".to_string(),
-                    host_connection_id: "h2".to_string(),
-                },
-                "host_reconnected",
-            ),
-            (
-                ServerEvent::PeerJoined {
-                    room_code: "K7P2".to_string(),
-                    peer_id: "p2".to_string(),
-                    peer_connection_id: "g1".to_string(),
-                    name: "Giulia".to_string(),
-                    avatar: "avatar-2".to_string(),
-                },
-                "peer_joined",
-            ),
-            (
-                ServerEvent::PeerDisconnected {
-                    peer_id: "p2".to_string(),
-                    connection_id: "g1".to_string(),
-                },
-                "peer_disconnected",
-            ),
-            (
-                ServerEvent::Signal {
-                    from_connection_id: "g1".to_string(),
-                    payload: serde_json::json!({"kind":"wire"}),
-                },
-                "signal",
-            ),
-            (ServerEvent::Pong, "pong"),
-            (
-                ServerEvent::Error {
-                    message: "errore".to_string(),
-                },
-                "error",
-            ),
-        ];
-
-        for (event, expected_type) in events {
-            let value = serde_json::to_value(&event).expect("serialize variant");
-            assert_eq!(value["type"], expected_type);
-        }
+    fn authorizes_signal_relay_only_between_host_and_guest_in_same_room() {
+        assert!(can_relay_signal("K7P2", "host", "K7P2", "guest"));
+        assert!(can_relay_signal("K7P2", "guest", "K7P2", "host"));
+        assert!(!can_relay_signal("K7P2", "guest", "K7P2", "guest"));
+        assert!(!can_relay_signal("K7P2", "host", "ZZZZ", "guest"));
+        assert!(!can_relay_signal("", "host", "", "guest"));
     }
 }

@@ -11,10 +11,11 @@ data "aws_route53_zone" "primary" {
 }
 
 resource "aws_acm_certificate" "web" {
-  count             = local.use_custom_domain ? 1 : 0
-  provider          = aws.us_east_1
-  domain_name       = var.domain_name
-  validation_method = "DNS"
+  count                     = local.use_custom_domain ? 1 : 0
+  provider                  = aws.us_east_1
+  domain_name               = var.domain_name
+  subject_alternative_names = ["www.${var.domain_name}"]
+  validation_method         = "DNS"
 
   lifecycle {
     create_before_destroy = true
@@ -64,12 +65,40 @@ resource "aws_cloudfront_origin_access_control" "web" {
   signing_protocol                  = "sigv4"
 }
 
+resource "aws_cloudfront_response_headers_policy" "security" {
+  name = "${var.project_name}-security-headers"
+
+  security_headers_config {
+    content_type_options {
+      override = true
+    }
+    frame_options {
+      frame_option = "DENY"
+      override     = true
+    }
+    referrer_policy {
+      referrer_policy = "strict-origin-when-cross-origin"
+      override        = true
+    }
+    strict_transport_security {
+      access_control_max_age_sec = 31536000
+      include_subdomains         = true
+      override                   = true
+    }
+    content_security_policy {
+      content_security_policy = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' wss://*.execute-api.${var.aws_region}.amazonaws.com; frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
+      override                = true
+    }
+  }
+}
+
 resource "aws_cloudfront_distribution" "web" {
   enabled             = true
   is_ipv6_enabled     = true
+  http_version        = "http2and3"
   default_root_object = "index.html"
   price_class         = "PriceClass_100"
-  aliases             = local.use_custom_domain ? [var.domain_name] : []
+  aliases             = local.use_custom_domain ? [var.domain_name, "www.${var.domain_name}"] : []
 
   origin {
     domain_name              = aws_s3_bucket.web.bucket_regional_domain_name
@@ -78,11 +107,12 @@ resource "aws_cloudfront_distribution" "web" {
   }
 
   default_cache_behavior {
-    allowed_methods        = ["GET", "HEAD", "OPTIONS"]
-    cached_methods         = ["GET", "HEAD"]
-    target_origin_id       = "s3-web"
-    viewer_protocol_policy = "redirect-to-https"
-    compress               = true
+    allowed_methods            = ["GET", "HEAD", "OPTIONS"]
+    cached_methods             = ["GET", "HEAD"]
+    target_origin_id           = "s3-web"
+    viewer_protocol_policy     = "redirect-to-https"
+    compress                   = true
+    response_headers_policy_id = aws_cloudfront_response_headers_policy.security.id
 
     forwarded_values {
       query_string = false
@@ -97,15 +127,17 @@ resource "aws_cloudfront_distribution" "web" {
   }
 
   custom_error_response {
-    error_code         = 403
-    response_code      = 200
-    response_page_path = "/index.html"
+    error_code            = 403
+    response_code         = 200
+    response_page_path    = "/index.html"
+    error_caching_min_ttl = 300
   }
 
   custom_error_response {
-    error_code         = 404
-    response_code      = 200
-    response_page_path = "/index.html"
+    error_code            = 404
+    response_code         = 200
+    response_page_path    = "/index.html"
+    error_caching_min_ttl = 300
   }
 
   restrictions {
@@ -144,11 +176,24 @@ resource "aws_s3_bucket_policy" "web" {
   })
 }
 
-resource "aws_route53_record" "web_alias" {
-  count   = local.use_custom_domain ? 1 : 0
-  zone_id = data.aws_route53_zone.primary[0].zone_id
-  name    = var.domain_name
-  type    = "A"
+resource "aws_route53_record" "web_alias_a" {
+  for_each = local.use_custom_domain ? toset([var.domain_name, "www.${var.domain_name}"]) : toset([])
+  zone_id  = data.aws_route53_zone.primary[0].zone_id
+  name     = each.value
+  type     = "A"
+
+  alias {
+    name                   = aws_cloudfront_distribution.web.domain_name
+    zone_id                = aws_cloudfront_distribution.web.hosted_zone_id
+    evaluate_target_health = false
+  }
+}
+
+resource "aws_route53_record" "web_alias_aaaa" {
+  for_each = local.use_custom_domain ? toset([var.domain_name, "www.${var.domain_name}"]) : toset([])
+  zone_id  = data.aws_route53_zone.primary[0].zone_id
+  name     = each.value
+  type     = "AAAA"
 
   alias {
     name                   = aws_cloudfront_distribution.web.domain_name

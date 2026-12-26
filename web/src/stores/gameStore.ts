@@ -416,8 +416,12 @@ function handleHostPeerDisconnected(peerId: string): void {
   }
 }
 
-/** Routes incoming P2P/relay wire messages for both Host and Guest roles. */
+/** Routes incoming P2P/relay wire messages with sender authentication for both roles. */
 function handleWireMessage(fromPeerId: string, message: WireMessage): void {
+  if (state.role === 'guest' && fromPeerId !== '__host__') {
+    return;
+  }
+
   if (message.type === 'lobby_sync' && state.role === 'guest') {
     state.roomCode = message.room_code;
     state.lobbyPlayers = message.players;
@@ -426,10 +430,16 @@ function handleWireMessage(fromPeerId: string, message: WireMessage): void {
   }
 
   if (message.type === 'profile_update' && state.role === 'host') {
-    const target = state.lobbyPlayers.find((p) => p.id === message.peer_id);
+    const target = state.lobbyPlayers.find((p) => p.id === fromPeerId && !p.is_host);
     if (target) {
-      target.name = message.name;
-      target.avatar = message.avatar;
+      const cleanName = message.name.trim().slice(0, 20);
+      const cleanAvatar = message.avatar.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32);
+      if (cleanName) {
+        target.name = cleanName;
+      }
+      if (cleanAvatar) {
+        target.avatar = cleanAvatar;
+      }
       broadcastLobbySync();
       persistCurrentSession();
     }
