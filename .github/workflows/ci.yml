@@ -144,7 +144,7 @@ jobs:
       contents: read
     concurrency:
       group: aws-lambda-deploy
-      cancel-inprogress: false
+      cancel-in-progress: false
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
