@@ -200,7 +200,9 @@ fn run_accepts_full_13_cards_and_rejects_14_wrap_mixed_or_adjacent_jokers() {
         .map(|(idx, &rank)| Card::standard(u16::try_from(idx).expect("u16"), Suit::Hearts, rank))
         .collect();
     assert_eq!(
-        validate_run(&ace_low_full).expect("full 13-card run picks Ace-high").points,
+        validate_run(&ace_low_full)
+            .expect("full 13-card run picks Ace-high")
+            .points,
         (2..=10).sum::<u32>() + 30 + 11
     );
 
