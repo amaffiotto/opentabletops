@@ -120,13 +120,17 @@ jobs:
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2
 
-      - name: Setup Zig for Lambda ARM64 cross-compilation
-        uses: goto-bus-stop/setup-zig@v2
-        with:
-          version: 0.13.0
+      - name: Install cargo-lambda and Zig
+        run: |
+          python3 -m pip install --user --break-system-packages cargo-lambda==1.9.2 ziglang==0.17.1
+          ZIG_DIR="$(python3 -c 'import ziglang, os; print(os.path.dirname(ziglang.__file__))')"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          echo "$ZIG_DIR" >> "$GITHUB_PATH"
 
-      - name: Setup cargo-lambda
-        uses: cargo-lambda/setup-cargo-lambda@v2
+      - name: Verify cargo-lambda and Zig
+        run: |
+          zig version
+          cargo lambda --version
 
       - name: Build Rust signaling Lambda (ARM64 zip)
         run: cargo lambda build -p opentabletop-signaling --release --arm64 --output-format zip
@@ -134,6 +138,7 @@ jobs:
       - name: Deploy Lambda function code
         run: |
           aws lambda update-function-code \
+            --no-cli-pager \
             --function-name "${{ vars.LAMBDA_FUNCTION_NAME }}" \
             --zip-file fileb://target/lambda/opentabletop-signaling/bootstrap.zip
 
@@ -164,5 +169,6 @@ jobs:
       - name: Invalidate CloudFront cache
         run: |
           aws cloudfront create-invalidation \
+            --no-cli-pager \
             --distribution-id "${{ vars.CLOUDFRONT_DISTRIBUTION_ID }}" \
             --paths "/*"
