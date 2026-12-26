@@ -10,8 +10,8 @@ const NAME_STORAGE_KEY = 'opentabletop_player_name';
 const AVATAR_STORAGE_KEY = 'opentabletop_player_avatar';
 const PEER_ID_STORAGE_KEY = 'opentabletop_peer_id';
 
-export type AppMode = 'idle' | 'local' | 'online-lobby' | 'online-game';
-export type PlayerRole = 'local' | 'host' | 'guest';
+export type AppMode = 'idle' | 'online-lobby' | 'online-game';
+export type PlayerRole = 'host' | 'guest';
 
 interface StoreState {
   wasmReady: boolean;
@@ -26,9 +26,9 @@ interface StoreState {
   myAvatar: string;
   lobbyPlayers: LobbyPlayer[];
   activeViewerId: string;
-  autoFollowTurn: boolean;
   view: PlayerView | null;
   errorMessage: string | null;
+  hostNotice: string | null;
 }
 
 let engineInstance: WasmScala40Engine | null = null;
@@ -38,7 +38,7 @@ let roomClient: P2PRoomClient | null = null;
 const state = reactive<StoreState>({
   wasmReady: false,
   mode: 'idle',
-  role: 'local',
+  role: 'host',
   connecting: false,
   onlineEnabled: SIGNALING_WS_URL.length > 0,
   inviteRoomCode: readInviteCodeFromUrl(),
@@ -48,9 +48,9 @@ const state = reactive<StoreState>({
   myAvatar: safeStorageGet(localStorage, AVATAR_STORAGE_KEY) ?? DEFAULT_AVATAR_ID,
   lobbyPlayers: [],
   activeViewerId: '',
-  autoFollowTurn: true,
   view: null,
   errorMessage: null,
+  hostNotice: null,
 });
 
 /** Reads a valid 4-character `?room=XXXX` invite code from the browser URL. */
@@ -254,13 +254,20 @@ function handleTransportUpdate(peerId: string, transport: PeerTransport): void {
   }
 }
 
-/** Removes a Guest from the waiting room if they disconnect before the match starts. */
+/** Handles Guest disconnects cleanly in lobby or mid-match. */
 function handleHostPeerDisconnected(peerId: string): void {
-  if (state.role !== 'host' || state.mode !== 'online-lobby') {
+  if (state.role !== 'host') {
     return;
   }
-  state.lobbyPlayers = state.lobbyPlayers.filter((p) => p.id !== peerId);
-  broadcastLobbySync();
+  if (state.mode === 'online-lobby') {
+    state.lobbyPlayers = state.lobbyPlayers.filter((p) => p.id !== peerId);
+    broadcastLobbySync();
+    return;
+  }
+  if (state.mode === 'online-game' && state.view && state.view.phase !== 'game_over') {
+    const disconnectedName = state.lobbyPlayers.find((p) => p.id === peerId)?.name ?? 'Un giocatore';
+    state.errorMessage = `${disconnectedName} si è disconnesso. Può rientrare usando lo stesso link.`;
+  }
 }
 
 /** Routes incoming P2P/relay wire messages for both Host and Guest roles. */
@@ -291,6 +298,11 @@ function handleWireMessage(fromPeerId: string, message: WireMessage): void {
 
   if (message.type === 'action_error' && state.role === 'guest') {
     state.errorMessage = message.message;
+    return;
+  }
+
+  if (message.type === 'host_closing' && state.role === 'guest') {
+    state.hostNotice = message.message;
     return;
   }
 
@@ -346,13 +358,6 @@ function applyHostAction(fromPeerId: string, action: GameAction): void {
   if (!engineInstance || !roomClient) {
     return;
   }
-  if (action.type === 'start_new_round') {
-    roomClient.sendToPeer(fromPeerId, {
-      type: 'action_error',
-      message: 'Solo l’host può avviare una nuova partita.',
-    });
-    return;
-  }
   try {
     engineInstance.apply_action(fromPeerId, JSON.stringify(action));
     broadcastAllViews();
@@ -364,27 +369,13 @@ function applyHostAction(fromPeerId: string, action: GameAction): void {
   }
 }
 
-/** Refreshes the filtered view from the WASM engine in local hot-seat mode. */
-function refreshLocalView(): void {
-  if (!engineInstance || !state.activeViewerId) {
-    state.view = null;
-    return;
-  }
-  const parsed = JSON.parse(engineInstance.view_for(state.activeViewerId)) as PlayerView;
-  if (state.autoFollowTurn && parsed.current_turn_player_id !== state.activeViewerId) {
-    state.activeViewerId = parsed.current_turn_player_id;
-    state.view = JSON.parse(engineInstance.view_for(state.activeViewerId)) as PlayerView;
-    return;
-  }
-  state.view = parsed;
-}
-
 /** Opens a new online room as Host and enters the waiting room. */
 async function createOnlineRoom(name: string, avatar: string): Promise<void> {
   if (!state.onlineEnabled) {
     return;
   }
   state.errorMessage = null;
+  state.hostNotice = null;
   state.connecting = true;
   state.role = 'host';
   saveLocalProfile(name, avatar);
@@ -406,6 +397,7 @@ async function joinOnlineRoom(roomCode: string, name: string, avatar: string): P
     return;
   }
   state.errorMessage = null;
+  state.hostNotice = null;
   state.connecting = true;
   state.role = 'guest';
   saveLocalProfile(name, avatar);
@@ -445,6 +437,7 @@ async function startOnlineMatch(): Promise<void> {
     return;
   }
   state.errorMessage = null;
+  state.hostNotice = null;
   try {
     await ensureWasmInitialized();
     const players: PlayerInfo[] = state.lobbyPlayers.map((p) => ({
@@ -461,38 +454,14 @@ async function startOnlineMatch(): Promise<void> {
   }
 }
 
-/** Launches a quick 2-player local offline practice match. */
-async function startLocalPractice(): Promise<void> {
-  roomClient?.disconnect();
-  roomClient = null;
-  state.errorMessage = null;
-  state.role = 'local';
-  state.roomCode = null;
-  state.inviteRoomCode = null;
-  syncUrlRoomParam(null);
-
-  const players: PlayerInfo[] = [
-    { id: 'p1', name: state.myName.trim() || 'Giocatore 1', avatar: state.myAvatar },
-    { id: 'p2', name: 'Ospite', avatar: state.myAvatar === 'avatar-2' ? 'avatar-1' : 'avatar-2' },
-  ];
-
-  try {
-    await ensureWasmInitialized();
-    engineInstance?.free();
-    engineInstance = new WasmScala40Engine(JSON.stringify(players), generateRandomSeed());
-    state.activeViewerId = players[0]?.id ?? '';
-    state.mode = 'local';
-    refreshLocalView();
-  } catch (err: unknown) {
-    state.errorMessage = extractErrorMessage(err);
-  }
-}
-
-/** Dispatches a player action to the local WASM engine or to the online Host. */
+/** Dispatches a player action to the Host WASM engine or forwards it from Guest to Host. */
 function dispatchAction(action: GameAction): boolean {
   state.errorMessage = null;
 
-  if (state.mode === 'online-game' && state.role === 'guest') {
+  if (state.mode !== 'online-game') {
+    return false;
+  }
+  if (state.role === 'guest') {
     roomClient?.sendToHost({
       type: 'game_action',
       player_id: state.myPeerId,
@@ -500,17 +469,12 @@ function dispatchAction(action: GameAction): boolean {
     });
     return true;
   }
-
   if (!engineInstance || !state.activeViewerId) {
     return false;
   }
   try {
     engineInstance.apply_action(state.activeViewerId, JSON.stringify(action));
-    if (state.mode === 'online-game') {
-      broadcastAllViews();
-    } else {
-      refreshLocalView();
-    }
+    broadcastAllViews();
     return true;
   } catch (err: unknown) {
     state.errorMessage = extractErrorMessage(err);
@@ -518,25 +482,38 @@ function dispatchAction(action: GameAction): boolean {
   }
 }
 
-/** Switches active viewer perspective during local offline practice only. */
-function setViewer(playerId: string): void {
-  if (state.mode !== 'local') {
+/** Forfeits the current hand (automatic loss) while staying in the room for Play Again. */
+function forfeitAndStay(): void {
+  if (state.mode !== 'online-game') {
     return;
   }
-  state.activeViewerId = playerId;
-  state.errorMessage = null;
-  refreshLocalView();
+  dispatchAction({ type: 'forfeit' });
 }
 
-/** Toggles automatic turn view switching in local offline mode. */
-function toggleAutoFollow(): void {
-  if (state.mode !== 'local') {
-    return;
+/** Forfeits the current hand, briefly flushes the message over the wire, then leaves to home. */
+async function forfeitAndLeave(): Promise<void> {
+  if (state.mode === 'online-game' && state.view?.phase !== 'game_over') {
+    if (state.role === 'host' && engineInstance) {
+      try {
+        engineInstance.apply_action(state.myPeerId, JSON.stringify({ type: 'forfeit' }));
+        broadcastAllViews();
+        roomClient?.broadcastToGuests({
+          type: 'host_closing',
+          message: 'L’host ha chiuso la stanza.',
+        });
+      } catch {
+        // Proceed with leaving cleanly even if already ended.
+      }
+    } else if (state.role === 'guest') {
+      roomClient?.sendToHost({
+        type: 'game_action',
+        player_id: state.myPeerId,
+        action: { type: 'forfeit' },
+      });
+    }
+    await new Promise((resolve) => setTimeout(resolve, 140));
   }
-  state.autoFollowTurn = !state.autoFollowTurn;
-  if (state.autoFollowTurn) {
-    refreshLocalView();
-  }
+  leaveTable();
 }
 
 /** Clears the current error message. */
@@ -551,14 +528,14 @@ function clearInviteCode(): void {
   syncUrlRoomParam(null);
 }
 
-/** Leaves the current online room or local game and returns to the Gartic-Phone entry lobby. */
+/** Leaves the current online room and returns to the entry lobby. */
 function leaveTable(): void {
   roomClient?.disconnect();
   roomClient = null;
   engineInstance?.free();
   engineInstance = null;
   state.mode = 'idle';
-  state.role = 'local';
+  state.role = 'host';
   state.connecting = false;
   state.roomCode = null;
   state.inviteRoomCode = null;
@@ -566,6 +543,7 @@ function leaveTable(): void {
   state.view = null;
   state.activeViewerId = '';
   state.errorMessage = null;
+  state.hostNotice = null;
   syncUrlRoomParam(null);
 }
 
@@ -586,10 +564,9 @@ export function useGameStore() {
     joinOnlineRoom,
     updateLobbyAvatar,
     startOnlineMatch,
-    startLocalPractice,
     dispatchAction,
-    setViewer,
-    toggleAutoFollow,
+    forfeitAndStay,
+    forfeitAndLeave,
     clearError,
     clearInviteCode,
     leaveTable,

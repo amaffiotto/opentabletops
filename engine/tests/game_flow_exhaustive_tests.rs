@@ -239,3 +239,115 @@ fn assert_card_conservation(view: &opentabletop_engine::games::scala40::PlayerVi
     let total = view.deck_count + view.discard_count + hands_total + melds_total;
     assert_eq!(total, 108, "card conservation violated: got {total}");
 }
+
+#[test]
+fn tracks_wins_losses_and_consecutive_streaks_across_rounds() {
+    let mut game = Scala40Game::new(make_players(2), 101).expect("valid 2-player game");
+
+    game.apply_action("p2", GameAction::Forfeit)
+        .expect("p2 forfeits round 1");
+    let r1 = game.view_for("p1").expect("r1 view");
+    assert_eq!(r1.phase, TurnPhase::GameOver);
+    assert_eq!(r1.winner_id.as_deref(), Some("p1"));
+    assert_eq!(r1.forfeited_player_id.as_deref(), Some("p2"));
+    assert_eq!(
+        (
+            r1.players[0].wins,
+            r1.players[0].losses,
+            r1.players[0].streak
+        ),
+        (1, 0, 1)
+    );
+    assert_eq!(
+        (
+            r1.players[1].wins,
+            r1.players[1].losses,
+            r1.players[1].streak
+        ),
+        (0, 1, -1)
+    );
+
+    game.apply_action("p2", GameAction::StartNewRound)
+        .expect("guest can start round 2");
+    game.apply_action("p2", GameAction::Forfeit)
+        .expect("p2 forfeits round 2");
+    let r2 = game.view_for("p1").expect("r2 view");
+    assert_eq!(
+        (
+            r2.players[0].wins,
+            r2.players[0].losses,
+            r2.players[0].streak
+        ),
+        (2, 0, 2)
+    );
+    assert_eq!(
+        (
+            r2.players[1].wins,
+            r2.players[1].losses,
+            r2.players[1].streak
+        ),
+        (0, 2, -2)
+    );
+
+    game.apply_action("p1", GameAction::StartNewRound)
+        .expect("round 3 starts");
+    game.apply_action("p1", GameAction::Forfeit)
+        .expect("p1 forfeits round 3");
+    let r3 = game.view_for("p2").expect("r3 view");
+    assert_eq!(r3.winner_id.as_deref(), Some("p2"));
+    assert_eq!(
+        (
+            r3.players[0].wins,
+            r3.players[0].losses,
+            r3.players[0].streak
+        ),
+        (2, 1, -1)
+    );
+    assert_eq!(
+        (
+            r3.players[1].wins,
+            r3.players[1].losses,
+            r3.players[1].streak
+        ),
+        (1, 2, 1)
+    );
+}
+
+#[test]
+fn forfeit_works_out_of_turn_and_in_three_player_games() {
+    let mut game = Scala40Game::new(make_players(3), 202).expect("valid 3-player game");
+
+    game.apply_action("p3", GameAction::Forfeit)
+        .expect("p3 forfeits out of turn");
+    let after_first = game.view_for("p1").expect("view after first forfeit");
+    assert_eq!(after_first.phase, TurnPhase::Draw);
+    assert_eq!(after_first.winner_id, None);
+    assert_card_conservation(&after_first);
+    assert_eq!(
+        (
+            after_first.players[2].wins,
+            after_first.players[2].losses,
+            after_first.players[2].streak
+        ),
+        (0, 1, -1)
+    );
+    assert_eq!(
+        game.apply_action("p3", GameAction::Forfeit),
+        Err(Scala40Error::InvalidPhase)
+    );
+
+    game.apply_action("p1", GameAction::Forfeit)
+        .expect("p1 forfeits leaving p2 as winner");
+    let final_view = game.view_for("p2").expect("final view");
+    assert_eq!(final_view.phase, TurnPhase::GameOver);
+    assert_eq!(final_view.winner_id.as_deref(), Some("p2"));
+    assert_card_conservation(&final_view);
+    assert_eq!(
+        (
+            final_view.players[0].losses,
+            final_view.players[1].wins,
+            final_view.players[2].losses
+        ),
+        (1, 1, 1)
+    );
+}

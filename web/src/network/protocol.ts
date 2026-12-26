@@ -37,6 +37,10 @@ export type WireMessage =
   | {
       type: 'action_error';
       message: string;
+    }
+  | {
+      type: 'host_closing';
+      message: string;
     };
 
 export type SignalPayload =

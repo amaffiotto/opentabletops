@@ -168,3 +168,41 @@
 .hand-scroll::-webkit-scrollbar-thumb:hover {
   background: #6c675f;
 }
+
+.perspective-900 {
+  perspective: 900px;
+}
+
+.preserve-3d {
+  transform-style: preserve-3d;
+}
+
+.backface-hidden {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.rotate-y-180 {
+  transform: rotateY(180deg);
+}
+
+.draw-flip-inner {
+  transition: transform 480ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.draw-glide-stage {
+  transition: transform 620ms cubic-bezier(0.22, 1, 0.36, 1), opacity 620ms ease;
+}
+
+.draw-glide-end {
+  transform: translateY(155px) scale(0.76);
+  opacity: 0;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}

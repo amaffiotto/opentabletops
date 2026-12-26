@@ -27,7 +27,10 @@ struct PlayerState {
     avatar: String,
     hand: Vec<Card>,
     has_opened: bool,
+    forfeited: bool,
     wins: u32,
+    losses: u32,
+    streak: i32,
 }
 
 /// Complete authoritative state for an ongoing Scala 40 match.
@@ -40,6 +43,7 @@ pub struct Scala40Game {
     turn_index: usize,
     phase: TurnPhase,
     winner_id: Option<PlayerId>,
+    forfeited_player_id: Option<PlayerId>,
     must_use_joker_id: Option<u16>,
     round_number: u32,
     next_meld_id: u32,
@@ -60,7 +64,10 @@ impl Scala40Game {
                 avatar: info.avatar,
                 hand: Vec::new(),
                 has_opened: false,
+                forfeited: false,
                 wins: 0,
+                losses: 0,
+                streak: 0,
             })
             .collect();
 
@@ -72,6 +79,7 @@ impl Scala40Game {
             turn_index: 0,
             phase: TurnPhase::Draw,
             winner_id: None,
+            forfeited_player_id: None,
             must_use_joker_id: None,
             round_number: 1,
             next_meld_id: 1,
@@ -92,6 +100,9 @@ impl Scala40Game {
         if matches!(action, GameAction::StartNewRound) {
             return self.handle_start_new_round(player_id);
         }
+        if matches!(action, GameAction::Forfeit) {
+            return self.handle_forfeit(player_id);
+        }
 
         self.ensure_active_player(player_id)?;
 
@@ -109,7 +120,7 @@ impl Scala40Game {
                 replacement_id,
             } => self.handle_replace_joker(meld_id, joker_id, replacement_id),
             GameAction::Discard { card_id } => self.handle_discard(card_id),
-            GameAction::StartNewRound => Ok(()),
+            GameAction::Forfeit | GameAction::StartNewRound => Ok(()),
         }
     }
 
@@ -138,6 +149,8 @@ impl Scala40Game {
                 hand_count: p.hand.len(),
                 has_opened: p.has_opened,
                 wins: p.wins,
+                losses: p.losses,
+                streak: p.streak,
             })
             .collect();
 
@@ -146,6 +159,7 @@ impl Scala40Game {
             phase: self.phase,
             current_turn_player_id,
             winner_id: self.winner_id.clone(),
+            forfeited_player_id: self.forfeited_player_id.clone(),
             deck_count: self.deck.len(),
             discard_top: self.discard_pile.last().copied(),
             discard_count: self.discard_pile.len(),
@@ -165,6 +179,7 @@ impl Scala40Game {
         self.discard_pile.clear();
         self.table_melds.clear();
         self.winner_id = None;
+        self.forfeited_player_id = None;
         self.must_use_joker_id = None;
         self.phase = TurnPhase::Draw;
         self.next_meld_id = 1;
@@ -172,6 +187,7 @@ impl Scala40Game {
         for player in &mut self.players {
             player.hand.clear();
             player.has_opened = false;
+            player.forfeited = false;
             for _ in 0..INITIAL_HAND_SIZE {
                 let card = self.deck.draw().ok_or(Scala40Error::DeckEmpty)?;
                 player.hand.push(card);
@@ -370,21 +386,99 @@ impl Scala40Game {
 
         let player_name = self.players[self.turn_index].name.clone();
         self.push_event(format!("{player_name} ha scartato"));
-        self.turn_index = (self.turn_index + 1) % self.players.len();
+        self.turn_index = self.next_active_player_index(self.turn_index);
         self.phase = TurnPhase::Draw;
         Ok(())
     }
 
-    /// Marks the active player as round winner and transitions to `GameOver`.
+    /// Marks the active player as round winner and updates session wins, losses, and streaks.
     fn finish_round(&mut self) {
-        let winner = &mut self.players[self.turn_index];
-        winner.wins += 1;
-        let winner_id = winner.id.clone();
-        let winner_name = winner.name.clone();
+        let winner_idx = self.turn_index;
+        let winner_name = self.players[winner_idx].name.clone();
+        self.record_round_winner(winner_idx);
+        self.push_event(format!("{winner_name} ha chiuso e vinto la partita!"));
+    }
 
+    /// Lets a seated player forfeit the current hand at any time, even outside their turn.
+    fn handle_forfeit(&mut self, player_id: &str) -> Result<(), Scala40Error> {
+        let forfeiter_idx = self
+            .players
+            .iter()
+            .position(|p| p.id == player_id)
+            .ok_or_else(|| Scala40Error::UnknownPlayer(player_id.to_string()))?;
+
+        if self.phase == TurnPhase::GameOver || self.players[forfeiter_idx].forfeited {
+            return Err(Scala40Error::InvalidPhase);
+        }
+
+        let returned_cards = std::mem::take(&mut self.players[forfeiter_idx].hand);
+        self.deck.push_all(returned_cards);
+        self.deck.shuffle(&mut self.rng);
+
+        let forfeiter = &mut self.players[forfeiter_idx];
+        forfeiter.forfeited = true;
+        forfeiter.losses += 1;
+        forfeiter.streak = next_loss_streak(forfeiter.streak);
+        let forfeiter_name = forfeiter.name.clone();
+
+        if self.turn_index == forfeiter_idx {
+            self.must_use_joker_id = None;
+        }
+        self.forfeited_player_id = Some(player_id.to_string());
+
+        let active_indices: Vec<usize> = self
+            .players
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, p)| (!p.forfeited).then_some(idx))
+            .collect();
+
+        if active_indices.len() == 1 {
+            let winner_idx = active_indices[0];
+            let winner_name = self.players[winner_idx].name.clone();
+            self.record_round_winner(winner_idx);
+            self.push_event(format!(
+                "{forfeiter_name} ha abbandonato: vince {winner_name}!"
+            ));
+            return Ok(());
+        }
+
+        self.push_event(format!("{forfeiter_name} ha abbandonato la mano"));
+        if self.turn_index == forfeiter_idx {
+            self.turn_index = self.next_active_player_index(forfeiter_idx);
+            self.phase = TurnPhase::Draw;
+        }
+        Ok(())
+    }
+
+    /// Sets `winner_idx` as round winner and updates win/loss/streak counters for non-forfeited players.
+    fn record_round_winner(&mut self, winner_idx: usize) {
+        let winner_id = self.players[winner_idx].id.clone();
+        for (idx, player) in self.players.iter_mut().enumerate() {
+            if idx == winner_idx {
+                player.wins += 1;
+                player.streak = next_win_streak(player.streak);
+                continue;
+            }
+            if !player.forfeited {
+                player.losses += 1;
+                player.streak = next_loss_streak(player.streak);
+            }
+        }
         self.winner_id = Some(winner_id);
         self.phase = TurnPhase::GameOver;
-        self.push_event(format!("{winner_name} ha chiuso e vinto la partita!"));
+    }
+
+    /// Returns the next player index after `from_idx` who has not forfeited the current hand.
+    fn next_active_player_index(&self, from_idx: usize) -> usize {
+        let total = self.players.len();
+        for step in 1..=total {
+            let candidate = (from_idx + step) % total;
+            if !self.players[candidate].forfeited {
+                return candidate;
+            }
+        }
+        from_idx
     }
 
     /// Recycles all discard cards except the top card back into the deck and shuffles.
@@ -523,6 +617,24 @@ fn ensure_unique_ids(card_ids: &[u16]) -> Result<Vec<u16>, Scala40Error> {
         }
     }
     Ok(card_ids.to_vec())
+}
+
+/// Computes the updated consecutive streak after a win.
+fn next_win_streak(current: i32) -> i32 {
+    if current > 0 {
+        current + 1
+    } else {
+        1
+    }
+}
+
+/// Computes the updated consecutive streak after a loss.
+fn next_loss_streak(current: i32) -> i32 {
+    if current < 0 {
+        current - 1
+    } else {
+        -1
+    }
 }
 
 #[cfg(test)]

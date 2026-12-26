@@ -49,6 +49,8 @@ export interface PublicPlayerState {
   hand_count: number;
   has_opened: boolean;
   wins: number;
+  losses: number;
+  streak: number;
 }
 
 export interface PlayerView {
@@ -56,6 +58,7 @@ export interface PlayerView {
   phase: TurnPhase;
   current_turn_player_id: string;
   winner_id: string | null;
+  forfeited_player_id: string | null;
   deck_count: number;
   discard_top: Card | null;
   discard_count: number;
@@ -75,4 +78,5 @@ export type GameAction =
   | { type: 'attach_card'; meld_id: number; card_id: number }
   | { type: 'replace_joker'; meld_id: number; joker_id: number; replacement_id: number }
   | { type: 'discard'; card_id: number }
+  | { type: 'forfeit' }
   | { type: 'start_new_round' };

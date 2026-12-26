@@ -42,6 +42,14 @@ describe('Rust WASM Scala 40 bridge', () => {
     expect(p2View.current_turn_player_id).toBe('p2');
     expect(p2View.phase).toBe('draw');
     expect(p2View.discard_top?.id).toBe(discardId);
+
+    // Forfeiting out of turn in a 3-player game keeps the round live and tracks loss/streak.
+    engine.apply_action('p3', JSON.stringify({ type: 'forfeit' }));
+    const afterForfeit = JSON.parse(engine.view_for('p1')) as PlayerView;
+    expect(afterForfeit.phase).toBe('draw');
+    expect(afterForfeit.forfeited_player_id).toBe('p3');
+    expect(afterForfeit.players[2]?.losses).toBe(1);
+    expect(afterForfeit.players[2]?.streak).toBe(-1);
     engine.free();
   });
 });

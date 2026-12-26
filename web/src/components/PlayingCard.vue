@@ -9,12 +9,14 @@ const props = withDefaults(
     card: Card;
     selected?: boolean;
     highlighted?: boolean;
+    newlyDrawn?: boolean;
     compact?: boolean;
     clickable?: boolean;
   }>(),
   {
     selected: false,
     highlighted: false,
+    newlyDrawn: false,
     compact: false,
     clickable: false,
   },
@@ -41,8 +43,8 @@ const inkClass = computed(() => {
 
 const frameClass = computed(() =>
   props.compact
-    ? 'w-[46px] h-[64px] rounded-[5px]'
-    : 'w-[58px] h-[84px] sm:w-[64px] sm:h-[92px] rounded-[7px]',
+    ? 'w-[42px] h-[60px] sm:w-[46px] sm:h-[64px] rounded-[5px]'
+    : 'w-[52px] h-[74px] sm:w-[64px] sm:h-[92px] rounded-[7px]',
 );
 
 /** Emits card click only when interactive. */
@@ -62,10 +64,12 @@ function handleClick(): void {
       inkClass,
       'card-paper relative select-none overflow-hidden border flex items-center justify-center shrink-0 transition-transform duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#81b64c]',
       selected
-        ? '-translate-y-4 border-[#81b64c] ring-2 ring-[#81b64c] z-20'
+        ? '-translate-y-3 sm:-translate-y-4 border-[#81b64c] ring-2 ring-[#81b64c] z-20'
         : highlighted
           ? 'border-[#e5a93c] ring-2 ring-[#e5a93c]'
-          : 'border-black/25',
+          : newlyDrawn
+            ? 'border-[#63c795] ring-2 ring-[#63c795]'
+            : 'border-black/25',
       clickable
         ? 'cursor-pointer hover:-translate-y-1.5 hover:z-10'
         : 'cursor-default',
@@ -75,21 +79,21 @@ function handleClick(): void {
     <div
       :class="[
         'absolute flex flex-col items-center leading-none font-bold',
-        compact ? 'top-1 left-1 gap-0.5' : 'top-1.5 left-1.5 gap-0.5',
+        compact ? 'top-0.5 left-1 gap-0.5' : 'top-1 left-1 sm:top-1.5 sm:left-1.5 gap-0.5',
       ]"
     >
-      <span :class="compact ? 'text-[11px]' : 'text-[13px] sm:text-[14px]'">{{ faceRank }}</span>
-      <SuitIcon :suit="suitKind" :size="compact ? 9 : 11" />
+      <span :class="compact ? 'text-[10px] sm:text-[11px]' : 'text-[12px] sm:text-[14px]'">{{ faceRank }}</span>
+      <SuitIcon :suit="suitKind" :size="compact ? 8 : 10" />
     </div>
 
-    <SuitIcon :suit="suitKind" :size="compact ? 18 : 26" />
+    <SuitIcon :suit="suitKind" :size="compact ? 16 : 24" />
 
     <div
       v-if="!compact"
-      class="absolute bottom-1.5 right-1.5 flex flex-col items-center leading-none font-bold rotate-180 gap-0.5 opacity-90"
+      class="absolute bottom-1 right-1 sm:bottom-1.5 sm:right-1.5 flex flex-col items-center leading-none font-bold rotate-180 gap-0.5 opacity-90"
     >
-      <span class="text-[13px] sm:text-[14px]">{{ faceRank }}</span>
-      <SuitIcon :suit="suitKind" :size="11" />
+      <span class="text-[12px] sm:text-[14px]">{{ faceRank }}</span>
+      <SuitIcon :suit="suitKind" :size="10" />
     </div>
   </button>
 </template>

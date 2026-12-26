@@ -35,5 +35,6 @@ pub enum GameAction {
     Discard {
         card_id: u16,
     },
+    Forfeit,
     StartNewRound,
 }

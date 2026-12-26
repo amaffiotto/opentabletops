@@ -17,6 +17,10 @@ pub struct PublicPlayerState {
     pub hand_count: usize,
     pub has_opened: bool,
     pub wins: u32,
+    #[serde(default)]
+    pub losses: u32,
+    #[serde(default)]
+    pub streak: i32,
 }
 
 /// Filtered game state tailored to a single player, hiding opponents' cards and deck contents.
@@ -26,6 +30,8 @@ pub struct PlayerView {
     pub phase: TurnPhase,
     pub current_turn_player_id: PlayerId,
     pub winner_id: Option<PlayerId>,
+    #[serde(default)]
+    pub forfeited_player_id: Option<PlayerId>,
     pub deck_count: usize,
     pub discard_top: Option<Card>,
     pub discard_count: usize,

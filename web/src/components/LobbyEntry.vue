@@ -76,7 +76,7 @@ function handleManualJoin(): void {
           maxlength="20"
           autocomplete="nickname"
           placeholder="Scrivi il tuo nome"
-          class="w-full px-3.5 py-2.5 rounded-lg bg-[#302e2b] border border-[#45423d] focus:border-[#81b64c] focus:outline-none text-sm font-medium text-white placeholder:text-white/35"
+          class="w-full px-3.5 py-2.5 rounded-lg bg-[#302e2b] border border-[#45423d] focus:border-[#81b64c] focus:outline-none text-base sm:text-sm font-medium text-white placeholder:text-white/35"
         />
       </div>
 
@@ -91,7 +91,7 @@ function handleManualJoin(): void {
         v-if="!onlineEnabled"
         class="text-xs text-amber-200 bg-amber-950/50 border border-amber-500/40 rounded-lg px-3 py-2"
       >
-        Modalità online non configurata in questa build. Usa «Allenamento locale» a sinistra.
+        Server di connessione non configurato in questa build.
       </p>
 
       <button
@@ -126,7 +126,7 @@ function handleManualJoin(): void {
           type="text"
           maxlength="4"
           placeholder="Es. K7P2"
-          class="flex-1 px-3 py-2 rounded-lg bg-[#302e2b] border border-[#45423d] focus:border-[#81b64c] focus:outline-none text-sm font-bold uppercase tracking-widest text-white placeholder:text-white/30 placeholder:tracking-normal placeholder:font-normal"
+          class="flex-1 px-3 py-2 rounded-lg bg-[#302e2b] border border-[#45423d] focus:border-[#81b64c] focus:outline-none text-base sm:text-sm font-bold uppercase tracking-widest text-white placeholder:text-white/30 placeholder:tracking-normal placeholder:font-normal"
           @keydown.enter.prevent="handleManualJoin"
         />
         <button
