@@ -51,12 +51,14 @@ export type SignalPayload =
 export type ClientSignalRequest =
   | { action: 'create_room'; peer_id: string; room_code?: string }
   | { action: 'join_room'; room_code: string; peer_id: string; name: string; avatar: string }
+  | { action: 'close_room'; room_code: string; peer_id: string }
   | { action: 'signal'; target_connection_id: string; payload: SignalPayload }
   | { action: 'ping' };
 
 export type ServerSignalEvent =
   | { type: 'room_created'; room_code: string; connection_id: string }
   | { type: 'room_joined'; room_code: string; host_connection_id: string; connection_id: string }
+  | { type: 'host_reconnected'; room_code: string; host_connection_id: string }
   | {
       type: 'peer_joined';
       room_code: string;

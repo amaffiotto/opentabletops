@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { ref } from 'vue';
-import SuitIcon from './SuitIcon.vue';
 
 const props = defineProps<{
   inRoomOrGame: boolean;
@@ -44,9 +43,11 @@ async function copyRoomLink(): Promise<void> {
         class="flex items-center gap-2 px-1 py-1 rounded text-left hover:bg-white/5 cursor-pointer shrink-0"
         @click="emit('requestHome')"
       >
-        <span class="w-6 h-6 lg:w-7 lg:h-7 rounded-md bg-[#81b64c] text-white flex items-center justify-center shrink-0 shadow-sm">
-          <SuitIcon suit="spades" :size="14" />
-        </span>
+        <img
+          src="/logo-crab.png"
+          alt=""
+          class="w-8 h-7 lg:w-9 lg:h-8 object-contain shrink-0 select-none"
+        />
         <span class="font-extrabold text-sm lg:text-[15px] tracking-tight text-white leading-tight truncate">
           opentabletop.gg
         </span>

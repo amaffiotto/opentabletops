@@ -4,6 +4,16 @@ import { P2PRoomClient } from '../network/p2pRoom';
 import type { LobbyPlayer, PeerTransport, WireMessage } from '../network/protocol';
 import type { GameAction, PlayerInfo, PlayerView } from '../types/scala40';
 import { DEFAULT_AVATAR_ID } from '../utils/avatars';
+import {
+  clearPersistedRoomSession,
+  isRoomClaimedByAnotherTab,
+  loadSharedRoomSession,
+  loadTabRoomSession,
+  savePersistedRoomSession,
+  startRoomOwnershipResponder,
+  type PersistedMatchJournal,
+  type PersistedRoomSession,
+} from '../utils/roomSession';
 
 const SIGNALING_WS_URL = (import.meta.env.VITE_SIGNALING_WS_URL as string | undefined) ?? '';
 const NAME_STORAGE_KEY = 'opentabletop_player_name';
@@ -34,6 +44,8 @@ interface StoreState {
 let engineInstance: WasmScala40Engine | null = null;
 let wasmInitPromise: Promise<void> | null = null;
 let roomClient: P2PRoomClient | null = null;
+let currentMatchJournal: PersistedMatchJournal | null = null;
+let resumeAttempted = false;
 
 const state = reactive<StoreState>({
   wasmReady: false,
@@ -52,6 +64,13 @@ const state = reactive<StoreState>({
   errorMessage: null,
   hostNotice: null,
 });
+
+if (typeof window !== 'undefined') {
+  startRoomOwnershipResponder(() => ({ roomCode: state.roomCode, peerId: state.myPeerId }));
+  if (SIGNALING_WS_URL.length > 0) {
+    void tryAutoResumeSession();
+  }
+}
 
 /** Reads a valid 4-character `?room=XXXX` invite code from the browser URL. */
 function readInviteCodeFromUrl(): string | null {
@@ -154,40 +173,165 @@ function saveLocalProfile(name: string, avatar: string): void {
   safeStorageSet(localStorage, AVATAR_STORAGE_KEY, avatar);
 }
 
+/** Saves the current active room snapshot so mobile close/reload restores seamlessly. */
+function persistCurrentSession(): void {
+  if (!state.roomCode || state.mode === 'idle') {
+    return;
+  }
+  savePersistedRoomSession({
+    roomCode: state.roomCode,
+    role: state.role,
+    peerId: state.myPeerId,
+    name: state.myName,
+    avatar: state.myAvatar,
+    lobbyPlayers: state.lobbyPlayers.map((p) => ({ ...p })),
+    match: currentMatchJournal,
+    savedAt: Date.now(),
+  });
+}
+
+/** Records a successfully applied match action into the replay journal and persists it. */
+function recordMatchAction(playerId: string, action: GameAction): void {
+  if (!currentMatchJournal) {
+    return;
+  }
+  currentMatchJournal.actions.push({ playerId, action });
+  persistCurrentSession();
+}
+
+/** Checks tab and shared storage once on load to reclaim a room after mobile browser close. */
+async function tryAutoResumeSession(): Promise<void> {
+  if (resumeAttempted) {
+    return;
+  }
+  resumeAttempted = true;
+
+  const tabSession = loadTabRoomSession();
+  if (tabSession && (!state.inviteRoomCode || state.inviteRoomCode === tabSession.roomCode)) {
+    await resumePersistedSession(tabSession);
+    return;
+  }
+
+  const shared = loadSharedRoomSession();
+  if (!shared || (state.inviteRoomCode && state.inviteRoomCode !== shared.roomCode)) {
+    return;
+  }
+  const claimedElsewhere = await isRoomClaimedByAnotherTab(shared.roomCode, shared.peerId);
+  if (!claimedElsewhere && state.mode === 'idle') {
+    await resumePersistedSession(shared);
+  }
+}
+
+/** Restores either a Host or Guest room session from a saved snapshot. */
+async function resumePersistedSession(session: PersistedRoomSession): Promise<void> {
+  state.myPeerId = session.peerId;
+  safeStorageSet(sessionStorage, PEER_ID_STORAGE_KEY, session.peerId);
+  saveLocalProfile(session.name, session.avatar);
+  state.role = session.role;
+  state.errorMessage = null;
+  state.hostNotice = null;
+  state.connecting = true;
+
+  if (session.role === 'guest') {
+    await joinOnlineRoom(session.roomCode, session.name, session.avatar);
+    return;
+  }
+
+  try {
+    await ensureWasmInitialized();
+    state.roomCode = session.roomCode;
+    state.inviteRoomCode = session.roomCode;
+    state.lobbyPlayers =
+      session.lobbyPlayers.length > 0
+        ? session.lobbyPlayers.map((p) => ({ ...p }))
+        : [
+            {
+              id: session.peerId,
+              name: session.name,
+              avatar: session.avatar,
+              is_host: true,
+              transport: 'host',
+            },
+          ];
+
+    if (session.match) {
+      replayHostMatchJournal(session.match, session.peerId);
+    } else {
+      state.mode = 'online-lobby';
+    }
+    syncUrlRoomParam(session.roomCode);
+
+    roomClient?.disconnect();
+    roomClient = createRoomClient();
+    await roomClient.hostRoom(SIGNALING_WS_URL, state.myPeerId, session.roomCode);
+  } catch (err: unknown) {
+    state.connecting = false;
+    state.errorMessage = extractErrorMessage(err);
+  }
+}
+
+/** Reconstructs the Host WASM engine deterministically from a persisted action journal. */
+function replayHostMatchJournal(journal: PersistedMatchJournal, hostPeerId: string): void {
+  engineInstance?.free();
+  const rebuilt = new WasmScala40Engine(JSON.stringify(journal.players), BigInt(journal.seed));
+  for (const entry of journal.actions) {
+    rebuilt.apply_action(entry.playerId, JSON.stringify(entry.action));
+  }
+  engineInstance = rebuilt;
+  currentMatchJournal = {
+    players: journal.players.map((p) => ({ ...p })),
+    seed: journal.seed,
+    actions: [...journal.actions],
+  };
+  state.mode = 'online-game';
+  state.activeViewerId = hostPeerId;
+  state.view = JSON.parse(rebuilt.view_for(hostPeerId)) as PlayerView;
+}
+
 /** Lazily creates the P2P room transport wired to reactive store handlers. */
 function createRoomClient(): P2PRoomClient {
   return new P2PRoomClient({
     onRoomCreated: (roomCode) => {
+      const sameRoom = state.roomCode === roomCode && state.mode !== 'idle';
       state.connecting = false;
+      state.errorMessage = null;
       state.roomCode = roomCode;
       state.inviteRoomCode = roomCode;
-      state.mode = 'online-lobby';
-      state.lobbyPlayers = [
-        {
-          id: state.myPeerId,
-          name: state.myName,
-          avatar: state.myAvatar,
-          is_host: true,
-          transport: 'host',
-        },
-      ];
+      if (!sameRoom) {
+        state.mode = 'online-lobby';
+        state.lobbyPlayers = [
+          {
+            id: state.myPeerId,
+            name: state.myName,
+            avatar: state.myAvatar,
+            is_host: true,
+            transport: 'host',
+          },
+        ];
+      }
       syncUrlRoomParam(roomCode);
+      persistCurrentSession();
     },
     onRoomJoined: (roomCode) => {
+      const sameRoom = state.roomCode === roomCode && state.mode !== 'idle';
       state.connecting = false;
+      state.errorMessage = null;
       state.roomCode = roomCode;
       state.inviteRoomCode = roomCode;
-      state.mode = 'online-lobby';
-      state.lobbyPlayers = [
-        {
-          id: state.myPeerId,
-          name: state.myName,
-          avatar: state.myAvatar,
-          is_host: false,
-          transport: 'relay',
-        },
-      ];
+      if (!sameRoom) {
+        state.mode = 'online-lobby';
+        state.lobbyPlayers = [
+          {
+            id: state.myPeerId,
+            name: state.myName,
+            avatar: state.myAvatar,
+            is_host: false,
+            transport: 'relay',
+          },
+        ];
+      }
       syncUrlRoomParam(roomCode);
+      persistCurrentSession();
     },
     onPeerJoined: (peerId, name, avatar, transport) => {
       handleHostPeerJoined(peerId, name, avatar, transport);
@@ -235,6 +379,7 @@ function handleHostPeerJoined(
   }
 
   broadcastLobbySync();
+  persistCurrentSession();
 
   if (state.mode === 'online-game' && engineInstance) {
     pushViewToPeer(peerId);
@@ -262,6 +407,7 @@ function handleHostPeerDisconnected(peerId: string): void {
   if (state.mode === 'online-lobby') {
     state.lobbyPlayers = state.lobbyPlayers.filter((p) => p.id !== peerId);
     broadcastLobbySync();
+    persistCurrentSession();
     return;
   }
   if (state.mode === 'online-game' && state.view && state.view.phase !== 'game_over') {
@@ -275,6 +421,7 @@ function handleWireMessage(fromPeerId: string, message: WireMessage): void {
   if (message.type === 'lobby_sync' && state.role === 'guest') {
     state.roomCode = message.room_code;
     state.lobbyPlayers = message.players;
+    persistCurrentSession();
     return;
   }
 
@@ -284,6 +431,7 @@ function handleWireMessage(fromPeerId: string, message: WireMessage): void {
       target.name = message.name;
       target.avatar = message.avatar;
       broadcastLobbySync();
+      persistCurrentSession();
     }
     return;
   }
@@ -293,6 +441,7 @@ function handleWireMessage(fromPeerId: string, message: WireMessage): void {
     state.activeViewerId = state.myPeerId;
     state.mode = 'online-game';
     state.errorMessage = null;
+    persistCurrentSession();
     return;
   }
 
@@ -360,6 +509,7 @@ function applyHostAction(fromPeerId: string, action: GameAction): void {
   }
   try {
     engineInstance.apply_action(fromPeerId, JSON.stringify(action));
+    recordMatchAction(fromPeerId, action);
     broadcastAllViews();
   } catch (err: unknown) {
     roomClient.sendToPeer(fromPeerId, {
@@ -378,6 +528,7 @@ async function createOnlineRoom(name: string, avatar: string): Promise<void> {
   state.hostNotice = null;
   state.connecting = true;
   state.role = 'host';
+  currentMatchJournal = null;
   saveLocalProfile(name, avatar);
 
   try {
@@ -400,6 +551,7 @@ async function joinOnlineRoom(roomCode: string, name: string, avatar: string): P
   state.hostNotice = null;
   state.connecting = true;
   state.role = 'guest';
+  currentMatchJournal = null;
   saveLocalProfile(name, avatar);
 
   try {
@@ -421,14 +573,17 @@ function updateLobbyAvatar(avatar: string): void {
   }
   if (state.role === 'host') {
     broadcastLobbySync();
+    persistCurrentSession();
     return;
   }
+  roomClient?.updateGuestProfile(state.myName, avatar);
   roomClient?.sendToHost({
     type: 'profile_update',
     peer_id: state.myPeerId,
     name: state.myName,
     avatar,
   });
+  persistCurrentSession();
 }
 
 /** Starts an online Scala 40 match (Host only) with all seated lobby players. */
@@ -445,10 +600,17 @@ async function startOnlineMatch(): Promise<void> {
       name: p.name,
       avatar: p.avatar,
     }));
+    const seed = generateRandomSeed();
     engineInstance?.free();
-    engineInstance = new WasmScala40Engine(JSON.stringify(players), generateRandomSeed());
+    engineInstance = new WasmScala40Engine(JSON.stringify(players), seed);
+    currentMatchJournal = {
+      players: players.map((p) => ({ ...p })),
+      seed: seed.toString(),
+      actions: [],
+    };
     state.mode = 'online-game';
     broadcastAllViews();
+    persistCurrentSession();
   } catch (err: unknown) {
     state.errorMessage = extractErrorMessage(err);
   }
@@ -474,6 +636,7 @@ function dispatchAction(action: GameAction): boolean {
   }
   try {
     engineInstance.apply_action(state.activeViewerId, JSON.stringify(action));
+    recordMatchAction(state.activeViewerId, action);
     broadcastAllViews();
     return true;
   } catch (err: unknown) {
@@ -496,6 +659,7 @@ async function forfeitAndLeave(): Promise<void> {
     if (state.role === 'host' && engineInstance) {
       try {
         engineInstance.apply_action(state.myPeerId, JSON.stringify({ type: 'forfeit' }));
+        recordMatchAction(state.myPeerId, { type: 'forfeit' });
         broadcastAllViews();
         roomClient?.broadcastToGuests({
           type: 'host_closing',
@@ -528,12 +692,17 @@ function clearInviteCode(): void {
   syncUrlRoomParam(null);
 }
 
-/** Leaves the current online room and returns to the entry lobby. */
+/** Explicitly closes the room on the server (if Host) and returns to the entry lobby. */
 function leaveTable(): void {
+  if (state.role === 'host' && state.roomCode) {
+    roomClient?.closeRoom(state.roomCode, state.myPeerId);
+  }
   roomClient?.disconnect();
   roomClient = null;
   engineInstance?.free();
   engineInstance = null;
+  currentMatchJournal = null;
+  clearPersistedRoomSession();
   state.mode = 'idle';
   state.role = 'host';
   state.connecting = false;

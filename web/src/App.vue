@@ -491,6 +491,7 @@ function handlePlayAgain(): void {
         @create-room="createOnlineRoom"
         @join-room="joinOnlineRoom"
         @clear-invite="clearInviteCode"
+        @open-rules="rulesOpen = true"
       />
 
       <WaitingRoom

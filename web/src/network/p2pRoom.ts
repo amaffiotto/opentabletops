@@ -6,6 +6,8 @@ const ICE_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.cloudflare.com:3478' },
 ];
 
+const RECONNECT_DELAYS_MS = [300, 1200, 2500, 4500];
+
 interface PeerLink {
   peerId: string;
   connectionId: string;
@@ -14,6 +16,17 @@ interface PeerLink {
   pendingIce: RTCIceCandidateInit[];
   transport: PeerTransport;
 }
+
+type ActiveSession =
+  | { role: 'host'; wsUrl: string; peerId: string; roomCode?: string }
+  | {
+      role: 'guest';
+      wsUrl: string;
+      roomCode: string;
+      peerId: string;
+      name: string;
+      avatar: string;
+    };
 
 export interface RoomCallbacks {
   onRoomCreated: (roomCode: string) => void;
@@ -26,9 +39,8 @@ export interface RoomCallbacks {
 }
 
 /**
- * Star-topology WebRTC P2P room transport with transparent signaling-relay fallback.
- * Sends messages directly over RTCDataChannel when open, and falls back to the
- * WebSocket signaling channel during negotiation or under restrictive NAT/CGNAT.
+ * Star-topology WebRTC P2P room transport with transparent signaling-relay fallback
+ * and automatic signaling reconnection when a mobile browser backgrounds or resumes.
  */
 export class P2PRoomClient {
   private readonly signaling = new SignalingClient();
@@ -39,6 +51,22 @@ export class P2PRoomClient {
   private role: 'host' | 'guest' = 'host';
   private hostConnectionId = '';
   private hostPeerId = '__host__';
+  private activeSession: ActiveSession | null = null;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private reconnectAttempts = 0;
+  private reconnecting = false;
+  private lifecycleBound = false;
+
+  private readonly handleResumeEvent = (): void => {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+      return;
+    }
+    if (!this.activeSession || this.signaling.isOpen() || this.reconnecting) {
+      return;
+    }
+    this.clearReconnectTimer();
+    void this.reconnectNow();
+  };
 
   /** Creates a room transport bound to the provided lifecycle callbacks. */
   constructor(callbacks: RoomCallbacks) {
@@ -50,12 +78,15 @@ export class P2PRoomClient {
     this.disconnect();
     this.role = 'host';
     this.hostPeerId = peerId;
+    this.activeSession = {
+      role: 'host',
+      wsUrl,
+      peerId,
+      ...(existingCode ? { roomCode: existingCode } : {}),
+    };
+    this.bindLifecycleListeners();
     await this.signaling.connect(wsUrl, this.signalingHandlers());
-    this.signaling.send({
-      action: 'create_room',
-      peer_id: peerId,
-      ...(existingCode ? { room_code: existingCode } : {}),
-    });
+    this.sendSessionHandshake(this.activeSession);
   }
 
   /** Connects as Guest and joins an existing room by code with name and avatar. */
@@ -68,13 +99,26 @@ export class P2PRoomClient {
   ): Promise<void> {
     this.disconnect();
     this.role = 'guest';
+    this.activeSession = { role: 'guest', wsUrl, roomCode, peerId, name, avatar };
+    this.bindLifecycleListeners();
     await this.signaling.connect(wsUrl, this.signalingHandlers());
+    this.sendSessionHandshake(this.activeSession);
+  }
+
+  /** Updates stored Guest profile fields for future automatic reconnections. */
+  updateGuestProfile(name: string, avatar: string): void {
+    if (this.activeSession?.role === 'guest') {
+      this.activeSession.name = name;
+      this.activeSession.avatar = avatar;
+    }
+  }
+
+  /** Explicitly notifies the signaling server that the Host is closing the room. */
+  closeRoom(roomCode: string, peerId: string): void {
     this.signaling.send({
-      action: 'join_room',
+      action: 'close_room',
       room_code: roomCode,
       peer_id: peerId,
-      name,
-      avatar,
     });
   }
 
@@ -106,8 +150,13 @@ export class P2PRoomClient {
     }
   }
 
-  /** Tears down all WebRTC peer connections and closes the signaling WebSocket. */
+  /** Tears down all WebRTC peer connections, stops reconnects, and closes signaling. */
   disconnect(): void {
+    this.activeSession = null;
+    this.reconnectAttempts = 0;
+    this.reconnecting = false;
+    this.clearReconnectTimer();
+    this.unbindLifecycleListeners();
     for (const link of this.peersById.values()) {
       this.closeLink(link);
     }
@@ -117,14 +166,119 @@ export class P2PRoomClient {
     this.signaling.close();
   }
 
-  /** Returns the signaling WebSocket handler object. */
+  /** Sends the initial create_room or join_room request for the current session. */
+  private sendSessionHandshake(session: ActiveSession): void {
+    if (session.role === 'host') {
+      this.signaling.send({
+        action: 'create_room',
+        peer_id: session.peerId,
+        ...(session.roomCode ? { room_code: session.roomCode } : {}),
+      });
+      return;
+    }
+    this.signaling.send({
+      action: 'join_room',
+      room_code: session.roomCode,
+      peer_id: session.peerId,
+      name: session.name,
+      avatar: session.avatar,
+    });
+  }
+
+  /** Binds browser visibility, pageshow, and online events for fast mobile resume. */
+  private bindLifecycleListeners(): void {
+    if (this.lifecycleBound) {
+      return;
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this.handleResumeEvent);
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('pageshow', this.handleResumeEvent);
+      window.addEventListener('online', this.handleResumeEvent);
+    }
+    this.lifecycleBound = true;
+  }
+
+  /** Removes browser lifecycle listeners when the room client disconnects. */
+  private unbindLifecycleListeners(): void {
+    if (!this.lifecycleBound) {
+      return;
+    }
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.handleResumeEvent);
+    }
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('pageshow', this.handleResumeEvent);
+      window.removeEventListener('online', this.handleResumeEvent);
+    }
+    this.lifecycleBound = false;
+  }
+
+  /** Cancels any pending reconnection backoff timer. */
+  private clearReconnectTimer(): void {
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+  }
+
+  /** Schedules a signaling WebSocket reconnection using capped backoff delays. */
+  private scheduleReconnect(): void {
+    if (!this.activeSession || this.reconnectTimer || this.reconnecting) {
+      return;
+    }
+    const idx = Math.min(this.reconnectAttempts, RECONNECT_DELAYS_MS.length - 1);
+    const delay = RECONNECT_DELAYS_MS[idx] ?? 4500;
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      void this.reconnectNow();
+    }, delay);
+  }
+
+  /** Reopens the signaling WebSocket and replays the room handshake without dropping live P2P. */
+  private async reconnectNow(): Promise<void> {
+    const session = this.activeSession;
+    if (!session || this.reconnecting || this.signaling.isOpen()) {
+      return;
+    }
+    this.reconnecting = true;
+    this.reconnectAttempts += 1;
+
+    if (this.reconnectAttempts >= 3) {
+      this.callbacks.onError('Riconnessione alla stanza in corso…');
+    }
+
+    try {
+      await this.signaling.connect(session.wsUrl, this.signalingHandlers());
+      if (this.activeSession !== session) {
+        return;
+      }
+      this.sendSessionHandshake(session);
+    } catch {
+      if (this.activeSession === session) {
+        this.reconnecting = false;
+        this.scheduleReconnect();
+      }
+      return;
+    }
+    this.reconnecting = false;
+  }
+
+  /** Returns the signaling WebSocket handler object with mobile-safe auto-reconnect. */
   private signalingHandlers() {
     return {
       onEvent: (event: ServerSignalEvent) => {
         void this.handleServerEvent(event);
       },
       onClose: () => {
-        this.callbacks.onError('Connessione al server interrotta. Ricarica la pagina per rientrare.');
+        if (!this.activeSession) {
+          return;
+        }
+        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+          return;
+        }
+        this.scheduleReconnect();
       },
       onError: (message: string) => {
         this.callbacks.onError(message);
@@ -136,10 +290,18 @@ export class P2PRoomClient {
   private async handleServerEvent(event: ServerSignalEvent): Promise<void> {
     switch (event.type) {
       case 'room_created':
+        this.reconnectAttempts = 0;
+        if (this.activeSession?.role === 'host') {
+          this.activeSession.roomCode = event.room_code;
+        }
         this.callbacks.onRoomCreated(event.room_code);
         return;
       case 'room_joined':
+        this.reconnectAttempts = 0;
         this.handleRoomJoined(event.room_code, event.host_connection_id);
+        return;
+      case 'host_reconnected':
+        this.handleHostReconnected(event.host_connection_id);
         return;
       case 'peer_joined':
         await this.handlePeerJoined(
@@ -165,13 +327,37 @@ export class P2PRoomClient {
 
   /** Registers the Host link locally when the Guest finishes joining a room. */
   private handleRoomJoined(roomCode: string, hostConnId: string): void {
-    this.hostConnectionId = hostConnId;
-    this.hostPeerId = '__host__';
-    this.registerLink(this.hostPeerId, hostConnId, false);
+    this.updateGuestHostLink(hostConnId);
     this.callbacks.onRoomJoined(roomCode);
   }
 
-  /** Initiates WebRTC offer toward a newly joined or reconnecting Guest peer. */
+  /** Updates the Guest's signaling link when the Host reconnects after backgrounding. */
+  private handleHostReconnected(hostConnId: string): void {
+    if (this.role !== 'guest') {
+      return;
+    }
+    this.updateGuestHostLink(hostConnId);
+  }
+
+  /** Points the Guest's Host link to `hostConnId`, preserving any open P2P DataChannel. */
+  private updateGuestHostLink(hostConnId: string): void {
+    this.hostConnectionId = hostConnId;
+    this.hostPeerId = '__host__';
+    const existing = this.peersById.get(this.hostPeerId);
+    if (existing && existing.channel?.readyState === 'open') {
+      this.peerIdByConnId.delete(existing.connectionId);
+      existing.connectionId = hostConnId;
+      this.peerIdByConnId.set(hostConnId, this.hostPeerId);
+      return;
+    }
+    if (existing) {
+      this.peerIdByConnId.delete(existing.connectionId);
+      this.closeLink(existing);
+    }
+    this.registerLink(this.hostPeerId, hostConnId, false);
+  }
+
+  /** Initiates WebRTC offer toward a Guest, preserving an already-open P2P DataChannel. */
   private async handlePeerJoined(
     peerId: string,
     connId: string,
@@ -179,6 +365,13 @@ export class P2PRoomClient {
     avatar: string,
   ): Promise<void> {
     const existing = this.peersById.get(peerId);
+    if (existing && existing.channel?.readyState === 'open') {
+      this.peerIdByConnId.delete(existing.connectionId);
+      existing.connectionId = connId;
+      this.peerIdByConnId.set(connId, peerId);
+      this.callbacks.onPeerJoined(peerId, name, avatar, 'p2p');
+      return;
+    }
     if (existing) {
       this.peerIdByConnId.delete(existing.connectionId);
       this.closeLink(existing);

@@ -56,6 +56,11 @@ export class SignalingClient {
     });
   }
 
+  /** Returns true when the underlying WebSocket is currently open. */
+  isOpen(): boolean {
+    return this.socket !== null && this.socket.readyState === WebSocket.OPEN;
+  }
+
   /** Sends a typed signaling request if the WebSocket is currently open. */
   send(request: ClientSignalRequest): boolean {
     if (!this.socket || this.socket.readyState !== WebSocket.OPEN) {

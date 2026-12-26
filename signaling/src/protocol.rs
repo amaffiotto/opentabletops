@@ -39,6 +39,15 @@ impl WsProxyResponse {
     }
 }
 
+/// Metadata for a Guest currently seated or waiting in a room.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StoredGuest {
+    pub peer_id: String,
+    pub connection_id: String,
+    pub name: String,
+    pub avatar: String,
+}
+
 /// Incoming JSON commands sent by browsers over the signaling WebSocket.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
@@ -54,6 +63,10 @@ pub enum ClientRequest {
         name: String,
         #[serde(default)]
         avatar: String,
+    },
+    CloseRoom {
+        room_code: String,
+        peer_id: String,
     },
     Signal {
         target_connection_id: String,
@@ -74,6 +87,10 @@ pub enum ServerEvent {
         room_code: String,
         host_connection_id: String,
         connection_id: String,
+    },
+    HostReconnected {
+        room_code: String,
+        host_connection_id: String,
     },
     PeerJoined {
         room_code: String,
@@ -260,6 +277,31 @@ mod tests {
     }
 
     #[test]
+    fn deserializes_close_room_and_roundtrips_stored_guest() {
+        let close: ClientRequest =
+            serde_json::from_str(r#"{"action":"close_room","room_code":"K7P2","peer_id":"h1"}"#)
+                .expect("valid close_room");
+        assert_eq!(
+            close,
+            ClientRequest::CloseRoom {
+                room_code: "K7P2".to_string(),
+                peer_id: "h1".to_string(),
+            }
+        );
+
+        let guest = StoredGuest {
+            peer_id: "g1".to_string(),
+            connection_id: "conn-g1".to_string(),
+            name: "Giulia".to_string(),
+            avatar: "avatar-2".to_string(),
+        };
+        let encoded = serde_json::to_string(&guest).expect("serialize stored guest");
+        let decoded: StoredGuest =
+            serde_json::from_str(&encoded).expect("deserialize stored guest");
+        assert_eq!(decoded, guest);
+    }
+
+    #[test]
     fn serializes_all_server_event_variants() {
         let events = [
             (
@@ -269,6 +311,13 @@ mod tests {
                     connection_id: "g1".to_string(),
                 },
                 "room_joined",
+            ),
+            (
+                ServerEvent::HostReconnected {
+                    room_code: "K7P2".to_string(),
+                    host_connection_id: "h2".to_string(),
+                },
+                "host_reconnected",
             ),
             (
                 ServerEvent::PeerJoined {

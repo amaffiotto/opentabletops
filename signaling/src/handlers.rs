@@ -8,11 +8,12 @@ use rand::rngs::OsRng;
 use crate::error::SignalingError;
 use crate::protocol::{
     generate_room_code, is_valid_room_code, normalize_room_code, ClientRequest, ServerEvent,
-    WsProxyEvent, WsProxyResponse,
+    StoredGuest, WsProxyEvent, WsProxyResponse,
 };
 use crate::store::SignalingStore;
 
 const MAX_CODE_ATTEMPTS: usize = 5;
+const MAX_STORED_GUESTS: usize = 8;
 
 /// Shared runtime dependencies passed to every Lambda invocation.
 #[derive(Clone)]
@@ -44,13 +45,37 @@ async fn handle_disconnect(
         return Ok(WsProxyResponse::ok());
     };
 
-    if record.role == "guest" && !record.host_connection_id.is_empty() {
+    if record.role != "guest" {
+        return Ok(WsProxyResponse::ok());
+    }
+
+    let mut host_connection_id = record.host_connection_id.clone();
+    if !record.room_code.is_empty() {
+        if let Some(mut room) = state.store.get_room_host(&record.room_code).await? {
+            host_connection_id = room.host_connection_id.clone();
+            let before = room.guests.len();
+            room.guests.retain(|g| g.connection_id != *connection_id);
+            if room.guests.len() != before {
+                state
+                    .store
+                    .put_room(
+                        &record.room_code,
+                        &room.host_connection_id,
+                        &room.host_peer_id,
+                        &room.guests,
+                    )
+                    .await?;
+            }
+        }
+    }
+
+    if !host_connection_id.is_empty() {
         let mgmt = build_management_client(state, event);
         let notice = ServerEvent::PeerDisconnected {
             peer_id: record.peer_id,
             connection_id: connection_id.clone(),
         };
-        let _ = send_event(&mgmt, &record.host_connection_id, &notice).await;
+        let _ = send_event(&mgmt, &host_connection_id, &notice).await;
     }
     Ok(WsProxyResponse::ok())
 }
@@ -90,6 +115,9 @@ async fn handle_message(
             )
             .await?;
         }
+        ClientRequest::CloseRoom { room_code, peer_id } => {
+            handle_close_room(state, &room_code, &peer_id).await?;
+        }
         ClientRequest::Signal {
             target_connection_id,
             payload,
@@ -116,6 +144,22 @@ async fn handle_message(
     Ok(WsProxyResponse::ok())
 }
 
+/// Deletes a room when explicitly closed by its owning Host `peer_id`.
+async fn handle_close_room(
+    state: &AppState,
+    raw_room_code: &str,
+    peer_id: &str,
+) -> Result<(), SignalingError> {
+    let room_code = normalize_room_code(raw_room_code);
+    let Some(room) = state.store.get_room_host(&room_code).await? else {
+        return Ok(());
+    };
+    if room.host_peer_id == peer_id {
+        state.store.delete_room(&room_code).await?;
+    }
+    Ok(())
+}
+
 /// Creates a new room or reclaims an existing room owned by the same Host `peer_id`.
 async fn handle_create_room(
     state: &AppState,
@@ -125,21 +169,99 @@ async fn handle_create_room(
     requested_code: Option<&str>,
 ) -> Result<(), SignalingError> {
     let room_code = pick_room_code(&state.store, peer_id, requested_code).await?;
-    state.store.put_room(&room_code, sender_id, peer_id).await?;
+    let existing = state.store.get_room_host(&room_code).await?;
+    let prior_guests = match existing {
+        Some(room) if room.host_peer_id == peer_id => room.guests,
+        _ => Vec::new(),
+    };
+
+    state
+        .store
+        .put_room(&room_code, sender_id, peer_id, &prior_guests)
+        .await?;
     state
         .store
         .put_connection(sender_id, &room_code, peer_id, "host", sender_id)
         .await?;
 
     let created = ServerEvent::RoomCreated {
-        room_code,
+        room_code: room_code.clone(),
         connection_id: sender_id.to_string(),
     };
     let _ = send_event(mgmt, sender_id, &created).await;
+
+    if !prior_guests.is_empty() {
+        sync_reconnected_host_with_guests(
+            state,
+            mgmt,
+            &room_code,
+            sender_id,
+            peer_id,
+            prior_guests,
+        )
+        .await?;
+    }
     Ok(())
 }
 
-/// Joins an existing room and notifies the room Host about the new or returning Guest.
+/// Re-links waiting or seated Guests to a Host who reconnected after mobile backgrounding.
+async fn sync_reconnected_host_with_guests(
+    state: &AppState,
+    mgmt: &ManagementClient,
+    room_code: &str,
+    host_connection_id: &str,
+    host_peer_id: &str,
+    prior_guests: Vec<StoredGuest>,
+) -> Result<(), SignalingError> {
+    let original_len = prior_guests.len();
+    let mut live_guests = Vec::with_capacity(original_len);
+
+    for guest in prior_guests {
+        if guest.connection_id == host_connection_id {
+            continue;
+        }
+        let reconnect_notice = ServerEvent::HostReconnected {
+            room_code: room_code.to_string(),
+            host_connection_id: host_connection_id.to_string(),
+        };
+        if send_event(mgmt, &guest.connection_id, &reconnect_notice)
+            .await
+            .is_err()
+        {
+            continue;
+        }
+        state
+            .store
+            .put_connection(
+                &guest.connection_id,
+                room_code,
+                &guest.peer_id,
+                "guest",
+                host_connection_id,
+            )
+            .await?;
+        let peer_notice = ServerEvent::PeerJoined {
+            room_code: room_code.to_string(),
+            peer_id: guest.peer_id.clone(),
+            peer_connection_id: guest.connection_id.clone(),
+            name: guest.name.clone(),
+            avatar: guest.avatar.clone(),
+        };
+        let _ = send_event(mgmt, host_connection_id, &peer_notice).await;
+        live_guests.push(guest);
+    }
+
+    if live_guests.len() != original_len {
+        state
+            .store
+            .put_room(room_code, host_connection_id, host_peer_id, &live_guests)
+            .await?;
+    }
+    Ok(())
+}
+
+/// Joins an existing room, persists the Guest entry, and notifies the Host if reachable.
+#[allow(clippy::too_many_arguments)]
 async fn handle_join_room(
     state: &AppState,
     mgmt: &ManagementClient,
@@ -158,6 +280,26 @@ async fn handle_join_room(
         return Ok(());
     };
 
+    let mut guests = room.guests;
+    guests.retain(|g| g.peer_id != peer_id);
+    if guests.len() < MAX_STORED_GUESTS {
+        guests.push(StoredGuest {
+            peer_id: peer_id.to_string(),
+            connection_id: sender_id.to_string(),
+            name: name.to_string(),
+            avatar: avatar.to_string(),
+        });
+    }
+
+    state
+        .store
+        .put_room(
+            &room_code,
+            &room.host_connection_id,
+            &room.host_peer_id,
+            &guests,
+        )
+        .await?;
     state
         .store
         .put_connection(
@@ -183,15 +325,8 @@ async fn handle_join_room(
         name: name.to_string(),
         avatar: avatar.to_string(),
     };
-    if send_event(mgmt, &room.host_connection_id, &peer_notice)
-        .await
-        .is_err()
-    {
-        let err = ServerEvent::Error {
-            message: "L'host della stanza non è più connesso.".to_string(),
-        };
-        let _ = send_event(mgmt, sender_id, &err).await;
-    }
+    // Best-effort: if the Host is temporarily backgrounded on mobile, sync happens on reconnect.
+    let _ = send_event(mgmt, &room.host_connection_id, &peer_notice).await;
     Ok(())
 }
 

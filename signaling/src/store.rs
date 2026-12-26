@@ -7,22 +7,25 @@ use aws_sdk_dynamodb::types::AttributeValue;
 use aws_sdk_dynamodb::Client;
 
 use crate::error::SignalingError;
+use crate::protocol::StoredGuest;
 
 const ITEM_TTL_SECONDS: u64 = 7200;
 
 /// Metadata associated with an active WebSocket connection.
 #[derive(Debug, Clone)]
 pub struct ConnectionRecord {
+    pub room_code: String,
     pub peer_id: String,
     pub role: String,
     pub host_connection_id: String,
 }
 
-/// Host metadata stored for an active signaling room.
+/// Host and seated Guest metadata stored for an active signaling room.
 #[derive(Debug, Clone)]
 pub struct RoomRecord {
     pub host_connection_id: String,
     pub host_peer_id: String,
+    pub guests: Vec<StoredGuest>,
 }
 
 /// DynamoDB repository storing room and connection items with a 2-hour TTL.
@@ -38,14 +41,16 @@ impl SignalingStore {
         Self { client, table_name }
     }
 
-    /// Saves or refreshes the host entry for `room_code`.
+    /// Saves or refreshes the host entry and seated guest list for `room_code`.
     pub async fn put_room(
         &self,
         room_code: &str,
         host_connection_id: &str,
         host_peer_id: &str,
+        guests: &[StoredGuest],
     ) -> Result<(), SignalingError> {
         let ttl = expiry_timestamp();
+        let guests_json = serde_json::to_string(guests)?;
         self.client
             .put_item()
             .table_name(&self.table_name)
@@ -55,6 +60,7 @@ impl SignalingStore {
                 AttributeValue::S(host_connection_id.to_string()),
             )
             .item("host_peer_id", AttributeValue::S(host_peer_id.to_string()))
+            .item("guests_json", AttributeValue::S(guests_json))
             .item("ttl", AttributeValue::N(ttl.to_string()))
             .send()
             .await
@@ -62,7 +68,7 @@ impl SignalingStore {
         Ok(())
     }
 
-    /// Looks up the active host record for `room_code`, returning `None` if not found.
+    /// Looks up the active host and guest list for `room_code`, returning `None` if not found.
     pub async fn get_room_host(
         &self,
         room_code: &str,
@@ -83,11 +89,27 @@ impl SignalingStore {
             return Ok(None);
         };
         let host_peer_id = read_string_attr(&item, "host_peer_id").unwrap_or_default();
+        let guests = read_string_attr(&item, "guests_json")
+            .and_then(|raw| serde_json::from_str::<Vec<StoredGuest>>(&raw).ok())
+            .unwrap_or_default();
 
         Ok(Some(RoomRecord {
             host_connection_id,
             host_peer_id,
+            guests,
         }))
+    }
+
+    /// Deletes a room item explicitly when its Host closes the room.
+    pub async fn delete_room(&self, room_code: &str) -> Result<(), SignalingError> {
+        self.client
+            .delete_item()
+            .table_name(&self.table_name)
+            .key("pk", AttributeValue::S(room_pk(room_code)))
+            .send()
+            .await
+            .map_err(|err| SignalingError::DynamoDb(err.to_string()))?;
+        Ok(())
     }
 
     /// Saves metadata for an active WebSocket connection.
@@ -145,6 +167,7 @@ impl SignalingStore {
             return Ok(None);
         };
         Ok(Some(ConnectionRecord {
+            room_code: read_string_attr(&item, "room_code").unwrap_or_default(),
             peer_id: read_string_attr(&item, "peer_id").unwrap_or_default(),
             role: read_string_attr(&item, "role").unwrap_or_default(),
             host_connection_id: read_string_attr(&item, "host_connection_id").unwrap_or_default(),

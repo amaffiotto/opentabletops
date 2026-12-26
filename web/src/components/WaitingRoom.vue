@@ -29,6 +29,7 @@ const inviteUrl = computed(() => `${window.location.origin}/?room=${props.roomCo
 const emptySlots = computed(() => Math.max(0, MAX_SLOTS - props.players.length));
 
 const canStart = computed(() => props.isHost && props.players.length >= 2);
+const canNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
 /** Copies the invite URL to the clipboard with brief visual confirmation. */
 async function copyInviteLink(): Promise<void> {
@@ -40,6 +41,23 @@ async function copyInviteLink(): Promise<void> {
     }, 2400);
   } catch {
     copied.value = false;
+  }
+}
+
+/** Opens the mobile OS native share sheet so the Host never has to close the browser. */
+async function shareInviteLink(): Promise<void> {
+  if (!canNativeShare) {
+    await copyInviteLink();
+    return;
+  }
+  try {
+    await navigator.share({
+      title: 'Scala 40 — opentabletop.gg',
+      text: `Entra nella stanza ${props.roomCode} di Scala 40:`,
+      url: inviteUrl.value,
+    });
+  } catch {
+    // User cancelled the native share sheet.
   }
 }
 
@@ -149,13 +167,26 @@ function handleAvatarChange(avatarId: string): void {
           <div class="text-xs text-white/65 truncate bg-[#1f1d1b] rounded-md px-2.5 py-2 border border-white/5">
             {{ inviteUrl }}
           </div>
-          <button
-            type="button"
-            class="btn-secondary w-full py-2.5 rounded-lg text-sm font-bold cursor-pointer"
-            @click="copyInviteLink"
-          >
-            {{ copied ? 'Link copiato negli appunti' : 'Copia link d’invito' }}
-          </button>
+          <div class="flex gap-2">
+            <button
+              v-if="canNativeShare"
+              type="button"
+              class="btn-play flex-1 py-2.5 rounded-lg text-sm font-bold cursor-pointer"
+              @click="shareInviteLink"
+            >
+              Condividi link
+            </button>
+            <button
+              type="button"
+              :class="[
+                'btn-secondary py-2.5 rounded-lg text-sm font-bold cursor-pointer',
+                canNativeShare ? 'px-3.5' : 'w-full',
+              ]"
+              @click="copyInviteLink"
+            >
+              {{ copied ? 'Copiato' : canNativeShare ? 'Copia' : 'Copia link d’invito' }}
+            </button>
+          </div>
         </div>
 
         <div class="text-xs text-white/55 space-y-1">

@@ -305,4 +305,85 @@ describe('P2PRoomClient signaling, ICE buffering, and transport fallback', () =>
 
     client.disconnect();
   });
+
+  it('auto-reconnects Host signaling and reclaims room_code on mobile background resume', async () => {
+    const errors: string[] = [];
+    const createdCodes: string[] = [];
+    const client = new P2PRoomClient({
+      onRoomCreated: (code) => createdCodes.push(code),
+      onRoomJoined: () => undefined,
+      onPeerJoined: () => undefined,
+      onPeerTransportChange: () => undefined,
+      onPeerDisconnected: () => undefined,
+      onWireMessage: () => undefined,
+      onError: (msg) => errors.push(msg),
+    });
+
+    await client.hostRoom('wss://example.test/prod', 'host-1');
+    const firstWs = MockWebSocket.instances[0] as MockWebSocket;
+    firstWs.receiveJson({ type: 'room_created', room_code: 'K7P2', connection_id: 'c-host-1' });
+    expect(createdCodes).toEqual(['K7P2']);
+
+    // Simulate mobile OS dropping the WebSocket while the app switches to WhatsApp.
+    firstWs.close();
+    await new Promise((r) => setTimeout(r, 360));
+
+    expect(MockWebSocket.instances.length).toBe(2);
+    const secondWs = MockWebSocket.instances[1] as MockWebSocket;
+    expect(JSON.parse(secondWs.sent[0] ?? '{}')).toEqual({
+      action: 'create_room',
+      peer_id: 'host-1',
+      room_code: 'K7P2',
+    });
+    expect(errors).toHaveLength(0);
+
+    client.disconnect();
+  });
+
+  it('updates Guest relay target and answers new SDP offer on host_reconnected', async () => {
+    const client = new P2PRoomClient({
+      onRoomCreated: () => undefined,
+      onRoomJoined: () => undefined,
+      onPeerJoined: () => undefined,
+      onPeerTransportChange: () => undefined,
+      onPeerDisconnected: () => undefined,
+      onWireMessage: () => undefined,
+      onError: () => undefined,
+    });
+
+    await client.joinRoom('wss://example.test/prod', 'K7P2', 'guest-1', 'Giulia', 'avatar-2');
+    const ws = MockWebSocket.instances[0] as MockWebSocket;
+    ws.receiveJson({
+      type: 'room_joined',
+      room_code: 'K7P2',
+      host_connection_id: 'c-host-1',
+      connection_id: 'c-guest-1',
+    });
+
+    ws.receiveJson({
+      type: 'host_reconnected',
+      room_code: 'K7P2',
+      host_connection_id: 'c-host-2',
+    });
+
+    client.sendToHost({ type: 'action_error', message: 'ping-host' });
+    const relayFrame = JSON.parse(ws.sent[ws.sent.length - 1] ?? '{}');
+    expect(relayFrame.target_connection_id).toBe('c-host-2');
+
+    ws.receiveJson({
+      type: 'signal',
+      from_connection_id: 'c-host-2',
+      payload: {
+        kind: 'sdp',
+        description: { type: 'offer', sdp: 'v=0-host-offer-2' },
+      },
+    });
+    await new Promise((r) => setTimeout(r, 10));
+
+    const answerFrame = JSON.parse(ws.sent[ws.sent.length - 1] ?? '{}');
+    expect(answerFrame.target_connection_id).toBe('c-host-2');
+    expect(answerFrame.payload.description.type).toBe('answer');
+
+    client.disconnect();
+  });
 });
