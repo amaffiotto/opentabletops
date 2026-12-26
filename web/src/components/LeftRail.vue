@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue';
+import { useI18n } from '../i18n';
 
 const props = defineProps<{
   inRoomOrGame: boolean;
@@ -14,6 +15,7 @@ const emit = defineEmits<{
   toggleMute: [];
 }>();
 
+const { locale, t, toggleLocale } = useI18n();
 const copied = ref(false);
 
 /** Copies the active invite link for quick sharing or rejoining. */
@@ -44,9 +46,9 @@ async function copyRoomLink(): Promise<void> {
         @click="emit('requestHome')"
       >
         <img
-          src="/logo-crab.png"
+          src="/logo-crab-icon.png"
           alt=""
-          class="w-8 h-7 lg:w-9 lg:h-8 object-contain shrink-0 select-none"
+          class="w-8 h-6 lg:w-9 lg:h-7 object-contain shrink-0 select-none"
         />
         <span class="font-extrabold text-sm lg:text-[15px] tracking-tight text-white leading-tight truncate">
           opentabletop.gg
@@ -60,11 +62,11 @@ async function copyRoomLink(): Promise<void> {
         </div>
         <div class="flex items-center justify-between px-2.5 py-2 rounded-md text-white/35 text-sm font-medium select-none">
           <span>Poker</span>
-          <span class="text-[11px] text-white/30">Presto</span>
+          <span class="text-[11px] text-white/30">{{ t.rail.soon }}</span>
         </div>
         <div class="flex items-center justify-between px-2.5 py-2 rounded-md text-white/35 text-sm font-medium select-none">
           <span>Scopa</span>
-          <span class="text-[11px] text-white/30">Presto</span>
+          <span class="text-[11px] text-white/30">{{ t.rail.soon }}</span>
         </div>
       </div>
 
@@ -73,18 +75,18 @@ async function copyRoomLink(): Promise<void> {
         class="hidden lg:flex flex-col gap-1.5 p-2.5 rounded-lg bg-[#201e1c] border border-[#3a3733]"
       >
         <div class="flex items-center justify-between text-xs">
-          <span class="text-white/55">Stanza</span>
+          <span class="text-white/55">{{ t.rail.room }}</span>
           <span class="font-extrabold text-white tracking-wider tabular-nums">{{ roomCode }}</span>
         </div>
         <span class="text-[11px] text-white/50">
-          {{ hasDirectP2p ? 'Connessione diretta' : 'Connesso' }}
+          {{ hasDirectP2p ? t.rail.directP2p : t.rail.connected }}
         </span>
         <button
           type="button"
           class="btn-secondary mt-0.5 py-1.5 px-2 rounded text-xs font-semibold cursor-pointer"
           @click="copyRoomLink"
         >
-          {{ copied ? 'Copiato' : 'Copia link' }}
+          {{ copied ? t.rail.copied : t.rail.copyLink }}
         </button>
       </div>
     </div>
@@ -96,13 +98,26 @@ async function copyRoomLink(): Promise<void> {
         class="lg:hidden px-2 py-1 rounded bg-[#302e2b] border border-white/10 text-[11px] font-bold text-white tabular-nums cursor-pointer"
         @click="copyRoomLink"
       >
-        {{ copied ? 'Copiato' : roomCode }}
+        {{ copied ? t.rail.copied : roomCode }}
       </button>
 
       <button
         type="button"
-        :title="soundMuted ? 'Attiva suoni' : 'Disattiva suoni'"
-        :aria-label="soundMuted ? 'Attiva suoni' : 'Disattiva suoni'"
+        :title="t.rail.switchLangTitle"
+        :aria-label="t.rail.switchLangTitle"
+        class="px-2 lg:px-2.5 py-1.5 rounded-md text-xs lg:text-sm font-bold text-white/75 hover:text-white hover:bg-white/5 flex items-center gap-2 cursor-pointer"
+        @click="toggleLocale"
+      >
+        <span class="tabular-nums">{{ locale === 'it' ? 'EN' : 'IT' }}</span>
+        <span class="hidden lg:inline font-medium text-white/55 text-xs">
+          {{ locale === 'it' ? 'English' : 'Italiano' }}
+        </span>
+      </button>
+
+      <button
+        type="button"
+        :title="soundMuted ? t.rail.enableSound : t.rail.disableSound"
+        :aria-label="soundMuted ? t.rail.enableSound : t.rail.disableSound"
         class="px-2 lg:px-2.5 py-1.5 rounded-md text-xs lg:text-sm font-medium text-white/75 hover:text-white hover:bg-white/5 flex items-center gap-2 cursor-pointer"
         @click="emit('toggleMute')"
       >
@@ -138,7 +153,7 @@ async function copyRoomLink(): Promise<void> {
           <line x1="23" y1="9" x2="17" y2="15" />
           <line x1="17" y1="9" x2="23" y2="15" />
         </svg>
-        <span class="hidden lg:inline">{{ soundMuted ? 'Audio spento' : 'Audio attivo' }}</span>
+        <span class="hidden lg:inline">{{ soundMuted ? t.rail.soundOff : t.rail.soundOn }}</span>
       </button>
 
       <button
@@ -147,7 +162,7 @@ async function copyRoomLink(): Promise<void> {
         @click="emit('openRules')"
       >
         <span class="lg:hidden font-bold">?</span>
-        <span class="hidden lg:inline">Regole</span>
+        <span class="hidden lg:inline">{{ t.rail.rules }}</span>
       </button>
 
       <button
@@ -156,7 +171,7 @@ async function copyRoomLink(): Promise<void> {
         class="hidden lg:block px-2.5 py-1.5 rounded-md text-sm font-medium text-white/60 hover:text-red-300 hover:bg-white/5 text-left whitespace-nowrap cursor-pointer"
         @click="emit('requestHome')"
       >
-        Esci dal tavolo
+        {{ t.rail.leaveTable }}
       </button>
     </div>
   </nav>

@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
+import { useI18n } from '../i18n';
 import type { Card } from '../types/scala40';
 import { formatCardShort, sortHand, type HandSortMode } from '../utils/cards';
+import { evaluateSelectionPoints } from '../utils/meldPoints';
 import PlayingCard from './PlayingCard.vue';
 
 const props = defineProps<{
@@ -26,6 +28,7 @@ const emit = defineEmits<{
   discardSelected: [];
 }>();
 
+const { locale, t } = useI18n();
 const customOrder = ref<number[]>([]);
 const draggingId = ref<number | null>(null);
 const dragOverId = ref<number | null>(null);
@@ -57,17 +60,16 @@ watch(
   },
 );
 
+const cardsById = computed(() => new Map(props.hand.map((card) => [card.id, card])));
 const stagedIdSet = computed(() => new Set(props.stagedGroups.flat()));
 
 const visibleHand = computed(() => {
-  const byId = new Map(props.hand.map((card) => [card.id, card]));
   const ordered: Card[] = [];
-
   for (const id of customOrder.value) {
     if (stagedIdSet.value.has(id)) {
       continue;
     }
-    const card = byId.get(id);
+    const card = cardsById.value.get(id);
     if (card) {
       ordered.push(card);
     }
@@ -75,16 +77,45 @@ const visibleHand = computed(() => {
   return ordered;
 });
 
-const stagedGroupLabels = computed(() => {
-  const byId = new Map(props.hand.map((card) => [card.id, card]));
-  return props.stagedGroups.map((group) =>
-    group
-      .map((id) => byId.get(id))
-      .filter((card): card is Card => card !== undefined)
-      .map(formatCardShort)
-      .join(' '),
-  );
+const selectedCards = computed(() =>
+  props.selectedIds
+    .map((id) => cardsById.value.get(id))
+    .filter((card): card is Card => card !== undefined),
+);
+
+const stagedCardGroups = computed(() =>
+  props.stagedGroups.map((group) =>
+    group.map((id) => cardsById.value.get(id)).filter((card): card is Card => card !== undefined),
+  ),
+);
+
+const selectionEval = computed(() =>
+  evaluateSelectionPoints(selectedCards.value, stagedCardGroups.value),
+);
+
+const showValueBar = computed(
+  () => props.selectedIds.length >= 2 || props.stagedGroups.length > 0,
+);
+
+const selectionBadgeText = computed(() => {
+  const ev = selectionEval.value;
+  if (ev.validKind === 'set') {
+    return `${ev.selectedPoints} ${t.value.game.pts} — ${t.value.game.validSet}`;
+  }
+  if (ev.validKind === 'run') {
+    return `${ev.selectedPoints} ${t.value.game.pts} — ${t.value.game.validRun}`;
+  }
+  if (props.selectedIds.length >= 3) {
+    return `${ev.selectedPoints} ${t.value.game.pts} — ${t.value.game.invalidMeld}`;
+  }
+  return t.value.game.selectedValue(ev.selectedPoints, ev.selectedJokers);
 });
+
+const stagedGroupLabels = computed(() =>
+  stagedCardGroups.value.map((group) =>
+    group.map((card) => formatCardShort(card, locale.value)).join(' '),
+  ),
+);
 
 const singleSelectedId = computed(() =>
   props.selectedIds.length === 1 ? (props.selectedIds[0] ?? null) : null,
@@ -289,7 +320,38 @@ function handleCardClick(card: Card): void {
       v-if="mustUseJokerId !== null"
       class="text-[11px] sm:text-xs bg-[#3a311f] border border-[#e5a93c]/50 text-[#f3d18c] rounded-md px-2.5 py-1.5"
     >
-      Usa il Jolly raccolto dal tavolo in una combinazione o attaccalo prima di scartare.
+      {{ t.game.mustUseJokerBanner }}
+    </div>
+
+    <div
+      v-if="showValueBar"
+      class="flex flex-wrap items-center justify-between gap-1.5 bg-[#262421] border border-[#3a3733] rounded-md px-2.5 py-1.5 text-[11px] sm:text-xs"
+    >
+      <span
+        v-if="selectedIds.length >= 2"
+        :class="[
+          'font-bold tabular-nums',
+          selectionEval.validKind
+            ? 'text-[#b7e287]'
+            : selectedIds.length >= 3
+              ? 'text-red-300'
+              : 'text-white/85',
+        ]"
+      >
+        {{ selectionBadgeText }}
+      </span>
+
+      <span
+        v-if="!hasOpened"
+        :class="[
+          'px-2 py-0.5 rounded font-extrabold tabular-nums border',
+          selectionEval.totalOpeningPoints >= 40
+            ? 'bg-[#2a3b20] border-[#81b64c] text-[#d7f0ba]'
+            : 'bg-[#302e2b] border-[#4a4640] text-white/75',
+        ]"
+      >
+        {{ t.game.openingProgress(selectionEval.totalOpeningPoints) }}
+      </span>
     </div>
 
     <div
@@ -297,7 +359,7 @@ function handleCardClick(card: Card): void {
       class="flex flex-wrap items-center justify-between gap-1.5 bg-[#262421] rounded-md px-2.5 py-1.5 text-[11px] sm:text-xs"
     >
       <div class="flex flex-wrap items-center gap-1.5">
-        <span class="text-white/60 font-semibold">Apertura:</span>
+        <span class="text-white/60 font-semibold">{{ t.game.openingLabel }}</span>
         <span
           v-for="(label, idx) in stagedGroupLabels"
           :key="idx"
@@ -311,7 +373,7 @@ function handleCardClick(card: Card): void {
         class="text-red-300 hover:text-red-200 font-semibold cursor-pointer"
         @click="emit('clearStagedGroups')"
       >
-        Annulla
+        {{ t.game.clear }}
       </button>
     </div>
 
@@ -322,34 +384,34 @@ function handleCardClick(card: Card): void {
           class="btn-secondary px-2 py-1.5 rounded-md text-[11px] sm:text-xs font-semibold cursor-pointer whitespace-nowrap"
           @click="applySort('suit')"
         >
-          Seme
+          {{ t.game.sortSuit }}
         </button>
         <button
           type="button"
           class="btn-secondary px-2 py-1.5 rounded-md text-[11px] sm:text-xs font-semibold cursor-pointer whitespace-nowrap"
           @click="applySort('rank')"
         >
-          Valore
+          {{ t.game.sortRank }}
         </button>
 
         <template v-if="singleSelectedId !== null">
           <button
             type="button"
             :disabled="!canMoveLeft"
-            aria-label="Sposta carta a sinistra"
+            :aria-label="t.game.moveLeftAria"
             class="btn-secondary px-2 py-1.5 rounded-md text-[11px] sm:text-xs font-bold cursor-pointer"
             @click="nudgeSelected(-1)"
           >
-            ←
+            ‹
           </button>
           <button
             type="button"
             :disabled="!canMoveRight"
-            aria-label="Sposta carta a destra"
+            :aria-label="t.game.moveRightAria"
             class="btn-secondary px-2 py-1.5 rounded-md text-[11px] sm:text-xs font-bold cursor-pointer"
             @click="nudgeSelected(1)"
           >
-            →
+            ›
           </button>
         </template>
 
@@ -370,7 +432,7 @@ function handleCardClick(card: Card): void {
           class="btn-secondary px-2.5 py-1.5 rounded-md text-[11px] sm:text-xs font-semibold cursor-pointer whitespace-nowrap"
           @click="emit('stageGroup')"
         >
-          + Gruppo
+          {{ t.game.addGroup }}
         </button>
 
         <button
@@ -380,7 +442,7 @@ function handleCardClick(card: Card): void {
           class="btn-play px-3 py-1.5 rounded-md text-xs sm:text-sm font-bold cursor-pointer whitespace-nowrap"
           @click="emit('confirmOpen')"
         >
-          Apri 40+
+          {{ t.game.open40 }}
         </button>
 
         <button
@@ -390,7 +452,7 @@ function handleCardClick(card: Card): void {
           class="btn-play px-3 py-1.5 rounded-md text-xs sm:text-sm font-bold cursor-pointer whitespace-nowrap"
           @click="emit('playMeld')"
         >
-          Cala
+          {{ t.game.meld }}
         </button>
 
         <button
@@ -399,7 +461,7 @@ function handleCardClick(card: Card): void {
           class="btn-discard px-3 py-1.5 rounded-md text-xs sm:text-sm font-bold cursor-pointer whitespace-nowrap"
           @click="emit('discardSelected')"
         >
-          Scarta
+          {{ t.game.discard }}
         </button>
       </div>
     </div>
@@ -434,7 +496,7 @@ function handleCardClick(card: Card): void {
             v-if="newlyDrawnCardId === card.id && concealCardId !== card.id"
             class="pointer-events-none absolute -top-3.5 left-1/2 -translate-x-1/2 px-1.5 py-0 rounded-full bg-[#63c795] text-[#11241a] text-[9px] font-extrabold leading-tight shadow z-30 whitespace-nowrap"
           >
-            Nuova
+            {{ t.game.newCard }}
           </span>
           <PlayingCard
             :card="card"

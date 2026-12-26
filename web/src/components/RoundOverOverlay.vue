@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import { useI18n } from '../i18n';
 import type { PublicPlayerState } from '../types/scala40';
 import { resolveAvatarSrc } from '../utils/avatars';
 
@@ -15,10 +16,11 @@ const emit = defineEmits<{
   goHome: [];
 }>();
 
+const { t } = useI18n();
 const didIWin = computed(() => props.winnerId === props.myPeerId);
 
 const winnerName = computed(
-  () => props.players.find((p) => p.id === props.winnerId)?.name ?? 'Giocatore',
+  () => props.players.find((p) => p.id === props.winnerId)?.name ?? t.value.game.playerFallback,
 );
 
 const forfeiterName = computed(
@@ -26,29 +28,12 @@ const forfeiterName = computed(
 );
 
 const headline = computed(() =>
-  didIWin.value ? 'Hai vinto la mano!' : `Ha vinto ${winnerName.value}`,
+  didIWin.value ? t.value.roundOver.youWon : t.value.roundOver.otherWon(winnerName.value),
 );
 
 const sortedPlayers = computed(() =>
   [...props.players].sort((a, b) => b.wins - a.wins || a.losses - b.losses),
 );
-
-/** Formats a player's consecutive session streak into a concise Italian label. */
-function formatStreakLabel(streak: number): string {
-  if (streak >= 2) {
-    return `${streak} vittorie di fila`;
-  }
-  if (streak === 1) {
-    return '1 vittoria di fila';
-  }
-  if (streak <= -2) {
-    return `${Math.abs(streak)} sconfitte di fila`;
-  }
-  if (streak === -1) {
-    return '1 sconfitta';
-  }
-  return '—';
-}
 </script>
 
 <template>
@@ -59,7 +44,7 @@ function formatStreakLabel(streak: number): string {
           {{ headline }}
         </h2>
         <p v-if="forfeiterName" class="text-xs text-white/60 mt-1">
-          {{ forfeiterName }} ha abbandonato la mano.
+          {{ t.roundOver.forfeited(forfeiterName) }}
         </p>
       </div>
 
@@ -84,7 +69,7 @@ function formatStreakLabel(streak: number): string {
               <p class="text-sm font-bold text-white truncate">
                 {{ player.name }}
                 <span v-if="player.id === myPeerId" class="text-[11px] font-medium text-white/50">
-                  (tu)
+                  {{ t.roundOver.you }}
                 </span>
               </p>
               <p
@@ -97,14 +82,14 @@ function formatStreakLabel(streak: number): string {
                       : 'text-white/55',
                 ]"
               >
-                {{ formatStreakLabel(player.streak) }}
+                {{ t.roundOver.streakLabel(player.streak) }}
               </p>
             </div>
           </div>
 
           <div class="text-right tabular-nums shrink-0 leading-tight">
             <p class="text-xs font-extrabold text-white">
-              {{ player.wins }}V - {{ player.losses }}S
+              {{ t.roundOver.score(player.wins, player.losses) }}
             </p>
           </div>
         </li>
@@ -116,14 +101,14 @@ function formatStreakLabel(streak: number): string {
           class="btn-play w-full py-3 rounded-lg text-base font-extrabold cursor-pointer"
           @click="emit('playAgain')"
         >
-          Gioca ancora
+          {{ t.roundOver.playAgain }}
         </button>
         <button
           type="button"
           class="w-full py-1.5 text-xs font-medium text-white/60 hover:text-white cursor-pointer"
           @click="emit('goHome')"
         >
-          Torna alla home
+          {{ t.roundOver.goHome }}
         </button>
       </div>
     </div>

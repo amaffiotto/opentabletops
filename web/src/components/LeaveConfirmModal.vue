@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useI18n } from '../i18n';
+
 defineProps<{
   open: boolean;
 }>();
@@ -8,6 +10,8 @@ const emit = defineEmits<{
   forfeitStay: [];
   forfeitLeave: [];
 }>();
+
+const { t } = useI18n();
 </script>
 
 <template>
@@ -18,10 +22,10 @@ const emit = defineEmits<{
   >
     <div class="w-full max-w-sm bg-[#262421] border border-[#3d3a36] rounded-2xl p-6 shadow-2xl">
       <h2 class="text-lg font-extrabold text-white tracking-tight">
-        Uscire dalla partita?
+        {{ t.leaveModal.title }}
       </h2>
       <p class="text-sm text-white/75 mt-2 leading-relaxed">
-        Se esci mentre la mano è in corso perderai automaticamente e la vittoria verrà assegnata all’altro giocatore.
+        {{ t.leaveModal.body }}
       </p>
 
       <div class="mt-5 flex flex-col gap-2.5">
@@ -30,7 +34,7 @@ const emit = defineEmits<{
           class="btn-play w-full py-2.5 rounded-lg text-sm font-bold cursor-pointer"
           @click="emit('cancel')"
         >
-          Continua a giocare
+          {{ t.leaveModal.keepPlaying }}
         </button>
 
         <button
@@ -38,7 +42,7 @@ const emit = defineEmits<{
           class="btn-secondary w-full py-2.5 rounded-lg text-sm font-bold cursor-pointer"
           @click="emit('forfeitStay')"
         >
-          Arrenditi e resta nella stanza
+          {{ t.leaveModal.forfeitStay }}
         </button>
 
         <button
@@ -46,7 +50,7 @@ const emit = defineEmits<{
           class="btn-discard w-full py-2.5 rounded-lg text-sm font-bold cursor-pointer"
           @click="emit('forfeitLeave')"
         >
-          Esci alla home (sconfitta)
+          {{ t.leaveModal.forfeitLeave }}
         </button>
       </div>
     </div>

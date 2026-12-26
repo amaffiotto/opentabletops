@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import { useI18n } from '../i18n';
 import { AVATAR_CATALOG, nextAvatarId, resolveAvatarSrc } from '../utils/avatars';
 
 const props = defineProps<{
@@ -10,6 +11,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   'update:modelValue': [avatarId: string];
 }>();
+
+const { t } = useI18n();
 
 const currentSrc = computed(() => resolveAvatarSrc(props.modelValue));
 const currentLabel = computed(
@@ -37,8 +40,8 @@ function cycleAvatar(): void {
       />
       <button
         type="button"
-        title="Cambia immagine profilo"
-        aria-label="Cambia immagine profilo"
+        :title="t.lobby.changeAvatar"
+        :aria-label="t.lobby.changeAvatar"
         class="absolute -bottom-1.5 -right-1.5 w-8 h-8 rounded-full bg-[#3c3a37] hover:bg-[#4e4b47] border-2 border-[#262421] text-white flex items-center justify-center shadow cursor-pointer transition-colors"
         @click="cycleAvatar"
       >

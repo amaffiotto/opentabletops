@@ -165,14 +165,16 @@ export function playMeldSound(): void {
   playSoftTap(ctx, 0.068, 290, 165, 0.052, 0.052, 'triangle');
 }
 
-/** Plays a very subtle two-note chime when the turn rotates to the local player. */
+/** Plays a clear, warm two-note chime when the turn rotates to the local player. */
 export function playTurnChime(): void {
   const ctx = getAudioContext();
   if (!ctx) {
     return;
   }
-  playSoftTap(ctx, 0, 523.25, 523.25, 0.09, 0.026, 'sine');
-  playSoftTap(ctx, 0.075, 659.25, 659.25, 0.13, 0.024, 'sine');
+  playSoftTap(ctx, 0, 659.25, 659.25, 0.15, 0.115, 'triangle');
+  playSoftTap(ctx, 0, 659.25, 659.25, 0.15, 0.06, 'sine');
+  playSoftTap(ctx, 0.095, 880, 880, 0.24, 0.115, 'triangle');
+  playSoftTap(ctx, 0.095, 880, 880, 0.24, 0.06, 'sine');
 }
 
 /** Plays an understated warm triad when winning a hand. */

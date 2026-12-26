@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import { useI18n } from '../i18n';
 import type { PublicPlayerState } from '../types/scala40';
 import { resolveAvatarSrc } from '../utils/avatars';
 
@@ -9,14 +10,15 @@ const props = defineProps<{
   isViewing: boolean;
 }>();
 
+const { t } = useI18n();
 const avatarSrc = computed(() => resolveAvatarSrc(props.player.avatar));
 
 const streakBadge = computed(() => {
   if (props.player.streak >= 2) {
-    return `${props.player.streak} di fila`;
+    return t.value.strip.winStreak(props.player.streak);
   }
   if (props.player.streak <= -2) {
-    return `${Math.abs(props.player.streak)} perse`;
+    return t.value.strip.lossStreak(Math.abs(props.player.streak));
   }
   return null;
 });
@@ -43,18 +45,18 @@ const streakBadge = computed(() => {
         <div class="flex items-center gap-1.5 min-w-0">
           <span class="text-xs sm:text-sm font-bold text-white truncate">{{ player.name }}</span>
           <span v-if="isViewing" class="text-[10px] sm:text-[11px] font-medium text-white/45 shrink-0">
-            (tu)
+            {{ t.strip.you }}
           </span>
           <span
             v-if="player.has_opened"
             class="text-[10px] sm:text-[11px] font-semibold text-[#95c95e] shrink-0"
           >
-            Aperto
+            {{ t.strip.opened }}
           </span>
         </div>
 
         <div class="flex items-center gap-2 text-[10px] sm:text-xs text-white/50 tabular-nums">
-          <span>{{ player.wins }}V {{ player.losses }}S</span>
+          <span>{{ t.strip.winLoss(player.wins, player.losses) }}</span>
           <span
             v-if="streakBadge"
             :class="[
@@ -74,7 +76,7 @@ const streakBadge = computed(() => {
         isCurrentTurn ? 'bg-[#e8e6e1] text-[#262421]' : 'bg-[#1f1d1b] text-white/75',
       ]"
     >
-      {{ player.hand_count }} {{ player.hand_count === 1 ? 'carta' : 'carte' }}
+      {{ t.strip.cardCount(player.hand_count) }}
     </div>
   </div>
 </template>

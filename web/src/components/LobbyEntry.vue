@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
+import { translateErrorMessage, useI18n } from '../i18n';
 import AvatarSelector from './AvatarSelector.vue';
 import HowToPlayPanel from './HowToPlayPanel.vue';
 
@@ -19,6 +20,7 @@ const emit = defineEmits<{
   openRules: [];
 }>();
 
+const { locale, t } = useI18n();
 const name = ref(props.initialName);
 const avatar = ref(props.initialAvatar);
 const manualCode = ref('');
@@ -27,7 +29,11 @@ const normalizedManualCode = computed(() =>
   manualCode.value.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 4),
 );
 
-const cleanName = computed(() => name.value.trim() || 'Giocatore');
+const cleanName = computed(() => name.value.trim() || t.value.game.playerFallback);
+
+const displayError = computed(() =>
+  props.errorMessage ? translateErrorMessage(props.errorMessage, locale.value) : null,
+);
 
 /** Handles the primary action button: join invite room or create a brand-new room. */
 function handlePrimarySubmit(): void {
@@ -50,26 +56,24 @@ function handleManualJoin(): void {
 <template>
   <div class="w-full max-w-[860px] mx-auto bg-[#262421] border border-[#3d3a36] rounded-2xl shadow-2xl overflow-hidden grid grid-cols-1 md:grid-cols-[1.08fr_1fr]">
     <div class="p-5 sm:p-7">
-      <div class="flex items-center gap-3.5 mb-5">
+      <div class="text-center mb-5">
         <img
-          src="/logo-crab.png"
-          alt="Mascotte opentabletop.gg"
-          class="w-16 h-14 sm:w-20 sm:h-16 object-contain shrink-0 select-none drop-shadow"
+          src="/logo-crab-dark.png"
+          :alt="t.lobby.mascotAlt"
+          class="w-44 sm:w-52 h-auto mx-auto mb-2 object-contain select-none"
         />
-        <div class="min-w-0">
-          <h1 class="text-xl sm:text-2xl font-extrabold text-white tracking-tight leading-tight">
-            {{ inviteRoomCode ? 'Sei stato invitato al tavolo' : 'Scala 40 con gli amici' }}
-          </h1>
-          <p class="text-xs sm:text-sm text-white/60 mt-1">
-            <template v-if="inviteRoomCode">
-              Scegli nome e avatar per entrare nella stanza
-              <strong class="text-white font-bold">{{ inviteRoomCode }}</strong>.
-            </template>
-            <template v-else>
-              Crea una stanza e manda il link agli altri giocatori.
-            </template>
-          </p>
-        </div>
+        <h1 class="text-xl sm:text-2xl font-extrabold text-white tracking-tight leading-tight">
+          {{ inviteRoomCode ? t.lobby.invitedTitle : t.lobby.homeTitle }}
+        </h1>
+        <p class="text-xs sm:text-sm text-white/60 mt-1">
+          <template v-if="inviteRoomCode">
+            {{ t.lobby.invitedPrefix }}
+            <strong class="text-white font-bold">{{ inviteRoomCode }}</strong>.
+          </template>
+          <template v-else>
+            {{ t.lobby.homeSubtitle }}
+          </template>
+        </p>
       </div>
 
       <form class="space-y-4" @submit.prevent="handlePrimarySubmit">
@@ -77,7 +81,7 @@ function handleManualJoin(): void {
 
         <div>
           <label for="player-name-input" class="block text-xs font-semibold text-white/75 mb-1.5">
-            Il tuo nome
+            {{ t.lobby.yourName }}
           </label>
           <input
             id="player-name-input"
@@ -85,23 +89,23 @@ function handleManualJoin(): void {
             type="text"
             maxlength="20"
             autocomplete="nickname"
-            placeholder="Scrivi il tuo nome"
+            :placeholder="t.lobby.namePlaceholder"
             class="w-full px-3.5 py-2.5 rounded-lg bg-[#302e2b] border border-[#45423d] focus:border-[#81b64c] focus:outline-none text-base sm:text-sm font-medium text-white placeholder:text-white/35"
           />
         </div>
 
         <p
-          v-if="errorMessage"
+          v-if="displayError"
           class="text-xs text-red-200 bg-red-950/60 border border-red-500/45 rounded-lg px-3 py-2"
         >
-          {{ errorMessage }}
+          {{ displayError }}
         </p>
 
         <p
           v-if="!onlineEnabled"
           class="text-xs text-amber-200 bg-amber-950/50 border border-amber-500/40 rounded-lg px-3 py-2"
         >
-          Server di connessione non configurato in questa build.
+          {{ t.lobby.offlineNotice }}
         </p>
 
         <button
@@ -109,9 +113,9 @@ function handleManualJoin(): void {
           :disabled="connecting || !onlineEnabled"
           class="btn-play w-full py-3.5 rounded-lg text-base font-extrabold cursor-pointer"
         >
-          <template v-if="connecting">Connessione in corso…</template>
-          <template v-else-if="inviteRoomCode">Entra nella stanza</template>
-          <template v-else>Crea stanza</template>
+          <template v-if="connecting">{{ t.lobby.connecting }}</template>
+          <template v-else-if="inviteRoomCode">{{ t.lobby.joinRoom }}</template>
+          <template v-else>{{ t.lobby.createRoom }}</template>
         </button>
       </form>
 
@@ -121,13 +125,13 @@ function handleManualJoin(): void {
           class="text-xs font-medium text-white/55 hover:text-white underline underline-offset-2 cursor-pointer"
           @click="emit('clearInvite')"
         >
-          Oppure crea una nuova stanza
+          {{ t.lobby.orCreateNew }}
         </button>
       </div>
 
       <div v-else-if="onlineEnabled" class="mt-5 pt-4 border-t border-[#3a3733]">
         <label for="room-code-input" class="block text-xs font-semibold text-white/60 mb-2">
-          Hai già un codice stanza?
+          {{ t.lobby.haveCode }}
         </label>
         <div class="flex gap-2">
           <input
@@ -135,7 +139,7 @@ function handleManualJoin(): void {
             v-model="manualCode"
             type="text"
             maxlength="4"
-            placeholder="Es. K7P2"
+            :placeholder="t.lobby.codePlaceholder"
             class="flex-1 px-3 py-2 rounded-lg bg-[#302e2b] border border-[#45423d] focus:border-[#81b64c] focus:outline-none text-base sm:text-sm font-bold uppercase tracking-widest text-white placeholder:text-white/30 placeholder:tracking-normal placeholder:font-normal"
             @keydown.enter.prevent="handleManualJoin"
           />
@@ -145,7 +149,7 @@ function handleManualJoin(): void {
             class="btn-secondary px-4 py-2 rounded-lg text-sm font-bold cursor-pointer"
             @click="handleManualJoin"
           >
-            Entra
+            {{ t.lobby.joinShort }}
           </button>
         </div>
       </div>

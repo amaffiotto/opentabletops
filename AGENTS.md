@@ -17,20 +17,29 @@ Istruzioni operative e standard di codice per qualsiasi agente AI o sviluppatore
 
 ```text
 opentabletop.gg/
+├── .github/workflows/ci.yml  # CI checks + auto-deploy OIDC (S3/CloudFront & Lambda)
 ├── AGENTS.md                 # Questo file (regole e convenzioni)
-├── IMPLEMENTATION_PLAN.md    # Piano di sviluppo a fasi e specifiche Scala 40
+├── Cargo.toml                # Workspace Rust (engine + signaling)
+├── README.md                 # Panoramica del progetto in inglese e albero cartelle
 ├── engine/                   # Crate Rust: core carte + regole giochi (compila in WASM)
+│   ├── src/
+│   │   ├── core/             # Tipi generici riusabili (card, deck, player)
+│   │   ├── games/scala40/    # Regole pure Scala 40 (nessuna dipendenza da rete/DOM)
+│   │   └── wasm/             # Wrapper sottile wasm-bindgen verso il frontend
+│   └── tests/                # Test esaustivi di regole e flussi di gioco
+├── signaling/                # Crate Rust: AWS Lambda WebSocket (ARM64 + DynamoDB TTL)
+│   └── src/                  # main, handlers, protocol, store, error
+├── web/                      # Frontend Vue 3 + TypeScript + Vite + Tailwind CSS v4
+│   ├── public/               # Loghi PNG trasparenti (light/dark/icon/favicon) e avatar
 │   └── src/
-│       ├── core/             # Tipi generici riusabili (Card, Deck, Suit, Rank, PlayerId)
-│       ├── games/scala40/    # Regole pure Scala 40 (nessuna dipendenza da rete/DOM)
-│       └── wasm/             # Wrapper sottile wasm-bindgen verso il frontend
-├── signaling/                # Crate Rust: AWS Lambda WebSocket (createRoom/joinRoom/signal)
-├── web/                      # Frontend Vue 3 + TypeScript + Vite + Tailwind CSS
-│   └── src/
+│       ├── i18n.ts           # Supporto bilingue IT/EN e traduzione errori
 │       ├── components/       # Componenti UI piccoli e riutilizzabili
-│       ├── network/          # Trasporto WebRTC P2P + client WebSocket signaling
-│       └── stores/           # Stato reattivo UI (Pinia / composables)
-└── infra/                    # Codice Terraform (moduli AWS, mai file .tfstate o credenziali)
+│       ├── network/          # Trasporto WebRTC P2P + WebSocket signaling + auto-reconnect
+│       ├── stores/           # Stato reattivo UI e persistenza sessione (gameStore.ts)
+│       ├── types/            # Tipi TypeScript specchio del crate Rust
+│       ├── utils/            # Helper carte, punti/validazione meld, suoni, sessione
+│       └── __tests__/        # Suite Vitest (engine WASM, rete, i18n, branding, punti)
+└── infra/                    # Codice Terraform AWS (S3, CloudFront, API GW, Lambda, OIDC)
 ```
 
 ### Regola Architetturale Fondamentale

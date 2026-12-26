@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useI18n } from '../i18n';
+
 defineProps<{
   open: boolean;
 }>();
@@ -6,6 +8,8 @@ defineProps<{
 const emit = defineEmits<{
   close: [];
 }>();
+
+const { t } = useI18n();
 </script>
 
 <template>
@@ -16,7 +20,7 @@ const emit = defineEmits<{
   >
     <div class="w-full max-w-md bg-[#262421] border border-[#3d3a36] rounded-xl p-6 shadow-2xl">
       <div class="flex items-center justify-between mb-4">
-        <h2 class="text-lg font-extrabold text-white">Regole della Scala 40</h2>
+        <h2 class="text-lg font-extrabold text-white">{{ t.rulesModal.title }}</h2>
         <button
           type="button"
           class="text-white/60 hover:text-white text-lg font-bold px-2 cursor-pointer"
@@ -27,17 +31,15 @@ const emit = defineEmits<{
       </div>
 
       <div class="space-y-3 text-sm text-white/80 leading-relaxed">
+        <p>{{ t.rulesModal.p1 }}</p>
         <p>
-          Si gioca con 2 mazzi francesi e 4 Jolly (108 carte). Ogni giocatore riceve 13 carte; chi scarta l'ultima carta vince il round.
+          <strong class="text-white">{{ t.rulesModal.openingLabel }}</strong> {{ t.rulesModal.p2 }}
         </p>
         <p>
-          <strong class="text-white">Apertura:</strong> per calare la prima volta devi totalizzare almeno 40 punti con uno o più gruppi validi (tris/poker di semi diversi o scale dello stesso seme).
+          <strong class="text-white">{{ t.rulesModal.valuesLabel }}</strong> {{ t.rulesModal.p3 }}
         </p>
         <p>
-          <strong class="text-white">Valori:</strong> le figure valgono 10, l'Asso vale 11 nei tris e in Q-K-A oppure 1 in A-2-3. Il Jolly assume il valore della carta che sostituisce.
-        </p>
-        <p>
-          <strong class="text-white">Dopo l'apertura:</strong> puoi pescare dagli scarti, attaccare carte alle combinazioni sul tavolo e recuperare un Jolly sostituendolo con la carta esatta (da rigiocare nello stesso turno).
+          <strong class="text-white">{{ t.rulesModal.afterLabel }}</strong> {{ t.rulesModal.p4 }}
         </p>
       </div>
 
@@ -46,7 +48,7 @@ const emit = defineEmits<{
         class="btn-secondary w-full mt-5 py-2.5 rounded-lg text-sm font-bold cursor-pointer"
         @click="emit('close')"
       >
-        Chiudi
+        {{ t.rulesModal.close }}
       </button>
     </div>
   </div>

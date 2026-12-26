@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue';
+import { useI18n } from '../i18n';
 import type { Card } from '../types/scala40';
 import PlayingCard from './PlayingCard.vue';
 
@@ -18,6 +19,7 @@ const emit = defineEmits<{
   rejectDiscard: [];
 }>();
 
+const { t } = useI18n();
 const rejectedPile = ref<'deck' | 'discard' | null>(null);
 let rejectTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -106,7 +108,7 @@ function handleDiscardClick(): void {
           rejectedPile === 'deck' ? 'text-red-300 font-semibold' : 'text-white/75',
         ]"
       >
-        {{ rejectedPile === 'deck' ? 'Non puoi pescare ora' : canDrawDeck ? 'Pesca dal mazzo' : 'Mazzo' }}
+        {{ rejectedPile === 'deck' ? t.game.deckBlocked : canDrawDeck ? t.game.drawFromDeck : t.game.deck }}
       </span>
     </div>
 
@@ -151,7 +153,7 @@ function handleDiscardClick(): void {
           class="w-[58px] h-[84px] sm:w-[64px] sm:h-[92px] rounded-[7px] bg-black/15 border border-white/15 flex items-center justify-center text-xs text-white/45 cursor-not-allowed"
           @click="handleDiscardClick"
         >
-          Vuoto
+          {{ t.game.empty }}
         </button>
       </div>
       <span
@@ -160,7 +162,7 @@ function handleDiscardClick(): void {
           rejectedPile === 'discard' ? 'text-red-300 font-semibold' : 'text-white/75',
         ]"
       >
-        {{ rejectedPile === 'discard' ? 'Scarti bloccati' : canDrawDiscard ? 'Pesca dagli scarti' : `Scarti (${discardCount})` }}
+        {{ rejectedPile === 'discard' ? t.game.discardBlocked : canDrawDiscard ? t.game.drawFromDiscard : t.game.discardCount(discardCount) }}
       </span>
     </div>
   </div>

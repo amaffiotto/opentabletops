@@ -6,6 +6,7 @@ import {
   SAMPLE_JOKER_RUN,
   SAMPLE_RUN_CARDS,
   SAMPLE_SET_CARDS,
+  getHowToPlaySteps,
   nextHowToPlayIndex,
   prevHowToPlayIndex,
 } from '../utils/howToPlay';
@@ -31,17 +32,21 @@ function assertTransparentPng(relativePath: string): void {
 }
 
 describe('brand logo assets', () => {
-  it('ships transparent RGBA PNG files for logo and favicon', () => {
+  it('ships transparent RGBA PNG files for light/dark banners, rail icon, and favicon', () => {
     assertTransparentPng('logo-crab.png');
+    assertTransparentPng('logo-crab-dark.png');
+    assertTransparentPng('logo-crab-icon.png');
     assertTransparentPng('favicon.png');
   });
 });
 
 describe('how to play guide data', () => {
-  it('defines three ordered Italian steps and sample cards', () => {
+  it('defines three ordered steps in both Italian and English', () => {
     expect(HOW_TO_PLAY_STEPS).toHaveLength(3);
-    expect(HOW_TO_PLAY_STEPS.map((s) => s.stepNumber)).toEqual([1, 2, 3]);
-    for (const step of HOW_TO_PLAY_STEPS) {
+    expect(getHowToPlaySteps('it').map((s) => s.stepNumber)).toEqual([1, 2, 3]);
+    expect(getHowToPlaySteps('en').map((s) => s.stepNumber)).toEqual([1, 2, 3]);
+
+    for (const step of [...getHowToPlaySteps('it'), ...getHowToPlaySteps('en')]) {
       expect(step.title.length).toBeGreaterThan(0);
       expect(step.description.length).toBeGreaterThan(0);
     }

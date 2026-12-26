@@ -206,3 +206,54 @@
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
+
+.turn-banner-enter-active {
+  transition: opacity 220ms ease, transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.turn-banner-leave-active {
+  transition: opacity 320ms ease, transform 320ms ease;
+}
+
+.turn-banner-enter-from {
+  opacity: 0;
+  transform: translateY(-16px) scale(0.92);
+}
+
+.turn-banner-leave-to {
+  opacity: 0;
+  transform: translateY(-8px) scale(0.96);
+}
+
+@keyframes meld-halo-pulse {
+  0%, 100% {
+    box-shadow: 0 0 18px rgba(129, 182, 76, 0.72), 0 0 0 3px rgba(129, 182, 76, 0.95);
+  }
+  50% {
+    box-shadow: 0 0 30px rgba(129, 182, 76, 0.98), 0 0 0 4px rgba(154, 212, 92, 1);
+  }
+}
+
+@keyframes meld-gold-pulse {
+  0%, 100% {
+    box-shadow: 0 0 18px rgba(240, 180, 41, 0.72), 0 0 0 3px rgba(240, 180, 41, 0.95);
+  }
+  50% {
+    box-shadow: 0 0 30px rgba(240, 180, 41, 0.98), 0 0 0 4px rgba(251, 207, 94, 1);
+  }
+}
+
+.meld-attach-glow {
+  animation: meld-halo-pulse 1.5s ease-in-out infinite;
+}
+
+.meld-joker-glow {
+  animation: meld-gold-pulse 1.5s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .meld-attach-glow,
+  .meld-joker-glow {
+    animation: none;
+  }
+}

@@ -10,7 +10,9 @@ import PlayerStrip from './components/PlayerStrip.vue';
 import RoundOverOverlay from './components/RoundOverOverlay.vue';
 import RulesModal from './components/RulesModal.vue';
 import TableMelds from './components/TableMelds.vue';
+import TurnBannerOverlay from './components/TurnBannerOverlay.vue';
 import WaitingRoom from './components/WaitingRoom.vue';
+import { translateErrorMessage, useI18n } from './i18n';
 import { useGameStore } from './stores/gameStore';
 import type { Card } from './types/scala40';
 import {
@@ -26,6 +28,8 @@ import {
   playWinSound,
   toggleSoundMuted,
 } from './utils/sound';
+
+const { locale, t } = useI18n();
 
 const {
   state,
@@ -50,11 +54,13 @@ const leaveModalOpen = ref(false);
 const soundMuted = ref(isSoundMuted());
 
 const alertMessage = ref<string | null>(null);
+const turnBannerVisible = ref(false);
 const newlyDrawnCardId = ref<number | null>(null);
 const animCard = ref<Card | null>(null);
 const animStage = ref<'start' | 'flip' | 'glide' | null>(null);
 
 let alertTimer: ReturnType<typeof setTimeout> | null = null;
+let turnBannerTimer: ReturnType<typeof setTimeout> | null = null;
 const animTimers: Array<ReturnType<typeof setTimeout>> = [];
 let prevHandIds = new Set<number>();
 let prevRound = 0;
@@ -74,6 +80,14 @@ const opponentPlayers = computed(() => {
   return state.view.players.filter((player) => player.id !== state.activeViewerId);
 });
 
+const singleSelectedCard = computed<Card | null>(() => {
+  if (selectedIds.value.length !== 1 || !state.view) {
+    return null;
+  }
+  const targetId = selectedIds.value[0];
+  return state.view.my_hand.find((card) => card.id === targetId) ?? null;
+});
+
 const canDrawDeck = computed(() => isMyTurn.value && state.view?.phase === 'draw');
 
 const canDrawDiscard = computed(
@@ -91,50 +105,56 @@ const topPrompt = computed(() => {
     return { tone: 'neutral' as const, title: '', hint: '' };
   }
   if (alertMessage.value) {
-    return { tone: 'error' as const, title: 'Azione non consentita', hint: alertMessage.value };
+    return {
+      tone: 'error' as const,
+      title: t.value.game.actionBlocked,
+      hint: translateErrorMessage(alertMessage.value, locale.value),
+    };
   }
   if (state.hostNotice) {
-    return { tone: 'error' as const, title: state.hostNotice, hint: 'Torna alla home per creare una nuova stanza.' };
+    return {
+      tone: 'error' as const,
+      title: translateErrorMessage(state.hostNotice, locale.value),
+      hint: t.value.game.hostClosedHint,
+    };
   }
   if (state.view.winner_id) {
     const winner = state.view.players.find((p) => p.id === state.view?.winner_id);
     return {
       tone: 'win' as const,
-      title: `Vittoria di ${winner?.name ?? state.view.winner_id}`,
-      hint: 'Premi «Gioca ancora» per la prossima mano.',
+      title: t.value.game.winnerTitle(winner?.name ?? state.view.winner_id),
+      hint: t.value.game.winnerHint,
     };
   }
 
   const active = state.view.players.find((p) => p.id === state.view?.current_turn_player_id);
-  const activeName = active?.name ?? 'Giocatore';
+  const activeName = active?.name ?? t.value.game.playerFallback;
 
   if (!isMyTurn.value) {
     return {
       tone: 'wait' as const,
-      title: `Turno di ${activeName}`,
-      hint: 'Attendi che completi la mossa.',
+      title: t.value.game.turnOf(activeName),
+      hint: t.value.game.waitHint,
     };
   }
   if (state.view.phase === 'draw') {
     return {
       tone: 'draw' as const,
-      title: 'Tocca a te: pesca una carta',
-      hint: state.view.my_has_opened ? 'Tocca il mazzo o gli scarti.' : 'Tocca il mazzo.',
+      title: t.value.game.yourTurnTitle,
+      hint: state.view.my_has_opened ? t.value.game.drawDeckOrDiscard : t.value.game.drawDeckOnly,
     };
   }
   if (state.view.must_use_joker_id !== null) {
     return {
       tone: 'play' as const,
-      title: 'Gioca il Jolly raccolto',
-      hint: 'Inseriscilo sul tavolo prima di scartare.',
+      title: t.value.game.jokerTurnTitle,
+      hint: t.value.game.jokerTurnHint,
     };
   }
   return {
     tone: 'play' as const,
-    title: 'Tocca a te: cala o scarta',
-    hint: state.view.my_has_opened
-      ? 'Cala, attacca o scegli 1 carta e scarta.'
-      : 'Apri con 40+ o scegli 1 carta e scarta.',
+    title: t.value.game.playTurnTitle,
+    hint: state.view.my_has_opened ? t.value.game.playOpenedHint : t.value.game.playUnopenedHint,
   };
 });
 
@@ -161,10 +181,14 @@ watch(
     }
 
     const nowMyTurn = nextView.current_turn_player_id === state.activeViewerId;
-    if (nowMyTurn && !prevIsMyTurn && nextView.phase === 'draw') {
+    if (nowMyTurn && (!prevIsMyTurn || roundChanged) && nextView.phase === 'draw') {
       newlyDrawnCardId.value = null;
+      showTurnBanner();
       playTurnChime();
+    } else if (!nowMyTurn || nextView.phase !== 'draw') {
+      hideTurnBanner();
     }
+
     if (!nowMyTurn && prevIsMyTurn && nextView.phase === 'draw') {
       newlyDrawnCardId.value = null;
     }
@@ -192,10 +216,30 @@ watch(
 
 onBeforeUnmount(() => {
   clearDrawAnimation();
+  hideTurnBanner();
   if (alertTimer) {
     clearTimeout(alertTimer);
   }
 });
+
+/** Displays the floating center turn alert briefly when it becomes the player's turn. */
+function showTurnBanner(): void {
+  hideTurnBanner();
+  turnBannerVisible.value = true;
+  turnBannerTimer = setTimeout(() => {
+    turnBannerVisible.value = false;
+    turnBannerTimer = null;
+  }, 2100);
+}
+
+/** Hides the floating turn banner and clears its timer cleanly. */
+function hideTurnBanner(): void {
+  turnBannerVisible.value = false;
+  if (turnBannerTimer) {
+    clearTimeout(turnBannerTimer);
+    turnBannerTimer = null;
+  }
+}
 
 /** Clears local tracking refs when leaving a match. */
 function resetViewTracking(): void {
@@ -203,6 +247,7 @@ function resetViewTracking(): void {
   stagedGroups.value = [];
   alertMessage.value = null;
   newlyDrawnCardId.value = null;
+  hideTurnBanner();
   clearDrawAnimation();
   prevHandIds = new Set();
   prevRound = 0;
@@ -319,14 +364,14 @@ function handleDeckRejection(): void {
     return;
   }
   if (state.view.phase === 'game_over') {
-    triggerRejection('La mano è terminata: premi «Gioca ancora».');
+    triggerRejection(t.value.game.rejectRoundOver);
     return;
   }
   if (!isMyTurn.value) {
-    triggerRejection('Non è il tuo turno.');
+    triggerRejection(t.value.game.rejectNotYourTurn);
     return;
   }
-  triggerRejection('Hai già pescato in questo turno: cala o scarta.');
+  triggerRejection(t.value.game.rejectAlreadyDrew);
 }
 
 /** Explains why drawing from the discard pile is currently blocked. */
@@ -335,18 +380,18 @@ function handleDiscardRejection(): void {
     return;
   }
   if (!isMyTurn.value) {
-    triggerRejection('Non è il tuo turno.');
+    triggerRejection(t.value.game.rejectNotYourTurn);
     return;
   }
   if (state.view.phase !== 'draw') {
-    triggerRejection('Hai già pescato in questo turno: cala o scarta.');
+    triggerRejection(t.value.game.rejectAlreadyDrew);
     return;
   }
   if (!state.view.my_has_opened) {
-    triggerRejection('Puoi pescare dagli scarti solo dopo aver aperto a 40 punti.');
+    triggerRejection(t.value.game.rejectDiscardLocked);
     return;
   }
-  triggerRejection('Non ci sono carte negli scarti.');
+  triggerRejection(t.value.game.rejectDiscardEmpty);
 }
 
 /** Toggles selection state for a card in hand with a soft tick cue. */
@@ -452,6 +497,7 @@ function handlePlayAgain(): void {
   stagedGroups.value = [];
   alertMessage.value = null;
   newlyDrawnCardId.value = null;
+  hideTurnBanner();
   clearDrawAnimation();
   dispatchAction({ type: 'start_new_round' });
 }
@@ -548,10 +594,16 @@ function handlePlayAgain(): void {
         </div>
 
         <div class="felt-board relative rounded-xl px-3 py-2.5 sm:px-6 sm:py-4 flex-1 min-h-0 flex flex-col justify-between gap-2 overflow-hidden">
+          <TurnBannerOverlay
+            :visible="turnBannerVisible"
+            :title="t.game.yourTurnBanner"
+            :subtitle="t.game.drawBannerSub"
+          />
+
           <TableMelds
             :melds="state.view.table_melds"
             :can-interact="canPlay && state.view.my_has_opened"
-            :has-single-selected-card="selectedIds.length === 1"
+            :selected-card="singleSelectedCard"
             @attach-to-meld="handleAttachCard"
             @replace-joker="handleReplaceJoker"
           />

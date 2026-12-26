@@ -63,10 +63,10 @@ export function rankLabel(rank: Rank): string {
   return RANK_LABELS[rank];
 }
 
-/** Returns a compact human-readable label for a card (e.g. "Q♥" or "Jolly"). */
-export function formatCardShort(card: Card): string {
+/** Returns a compact human-readable label for a card (e.g. "Q♥" or "Jolly"/"Joker"). */
+export function formatCardShort(card: Card, locale: 'it' | 'en' = 'it'): string {
   if (card.kind.type === 'joker') {
-    return 'Jolly';
+    return locale === 'en' ? 'Joker' : 'Jolly';
   }
   return `${rankLabel(card.kind.rank)}${suitSymbol(card.kind.suit)}`;
 }
