@@ -201,3 +201,12 @@ resource "aws_route53_record" "web_alias_aaaa" {
     evaluate_target_health = false
   }
 }
+
+resource "aws_route53_record" "google_site_verification" {
+  count   = local.use_custom_domain && var.google_site_verification != "" ? 1 : 0
+  zone_id = data.aws_route53_zone.primary[0].zone_id
+  name    = var.domain_name
+  type    = "TXT"
+  ttl     = 300
+  records = [var.google_site_verification]
+}

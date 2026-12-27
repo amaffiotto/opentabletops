@@ -51,3 +51,9 @@ variable "monthly_budget_usd" {
   type        = string
   default     = "5"
 }
+
+variable "google_site_verification" {
+  description = "Optional Google Search Console DNS TXT verification token for the root domain."
+  type        = string
+  default     = "google-site-verification=_20xr3_EZLA7oiRvLPOFsJOXpYFT-Wh94koR853jMkw"
+}
