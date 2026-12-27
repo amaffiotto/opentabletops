@@ -40,7 +40,7 @@ async function copyRoomLink(): Promise<void> {
 
 <template>
   <nav
-    class="bg-[#262421] border-b lg:border-b-0 lg:border-r border-[#3a3733] h-11 lg:h-auto lg:w-[168px] shrink-0 flex lg:flex-col items-center lg:items-stretch justify-between px-2.5 lg:py-4 lg:px-2.5 gap-2"
+    class="bg-[#262421] border-b lg:border-b-0 lg:border-r border-[#3a3733] h-10 lg:h-auto lg:w-[168px] shrink-0 flex lg:flex-col items-center lg:items-stretch justify-between px-2.5 lg:py-4 lg:px-2.5 gap-2"
   >
     <div class="flex lg:flex-col items-center lg:items-stretch gap-2 lg:gap-5 min-w-0">
       <button
@@ -57,6 +57,11 @@ async function copyRoomLink(): Promise<void> {
           OpenTableTops
         </span>
       </button>
+
+      <div class="hidden md:flex lg:hidden items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#302e2b] text-xs font-semibold text-white shrink-0">
+        <span>Scala 40</span>
+        <span class="w-1.5 h-1.5 rounded-full bg-[#81b64c]" />
+      </div>
 
       <div class="hidden lg:flex flex-col gap-1">
         <div class="flex items-center justify-between px-2.5 py-2 rounded-md bg-[#302e2b] text-white text-sm font-semibold">
@@ -200,8 +205,8 @@ async function copyRoomLink(): Promise<void> {
         class="px-2 lg:px-2.5 py-1.5 rounded-md text-xs lg:text-sm font-medium text-white/75 hover:text-white hover:bg-white/5 text-left whitespace-nowrap cursor-pointer"
         @click="emit('openRules')"
       >
-        <span class="lg:hidden font-bold">?</span>
-        <span class="hidden lg:inline">{{ t.rail.rules }}</span>
+        <span class="md:hidden font-bold">?</span>
+        <span class="hidden md:inline">{{ t.rail.rules }}</span>
       </button>
 
       <button

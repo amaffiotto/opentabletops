@@ -584,39 +584,46 @@ function handleRematchVote(status: 'accepted' | 'declined' | 'cancel'): void {
 
     <main
       :class="[
-        'flex-1 min-w-0 flex flex-col justify-center',
-        inMatch ? 'min-h-0 p-2 sm:p-4 lg:p-5 overflow-hidden' : 'p-3 sm:p-5 lg:p-6',
+        'flex-1 min-w-0 flex flex-col',
+        inMatch
+          ? 'min-h-0 justify-center p-2 sm:p-4 lg:p-5 overflow-hidden'
+          : 'justify-between home-main',
       ]"
     >
-      <LobbyEntry
-        v-if="state.mode === 'idle'"
-        :invite-room-code="state.inviteRoomCode"
-        :initial-name="state.myName"
-        :initial-avatar="state.myAvatar"
-        :connecting="state.connecting"
-        :online-enabled="state.onlineEnabled"
-        :error-message="state.errorMessage"
-        @create-room="createOnlineRoom"
-        @join-room="joinOnlineRoom"
-        @clear-invite="clearInviteCode"
-        @open-rules="rulesOpen = true"
-      />
+      <div
+        v-if="!inMatch"
+        class="flex-1 w-full flex flex-col items-center justify-center min-h-0"
+      >
+        <LobbyEntry
+          v-if="state.mode === 'idle'"
+          :invite-room-code="state.inviteRoomCode"
+          :initial-name="state.myName"
+          :initial-avatar="state.myAvatar"
+          :connecting="state.connecting"
+          :online-enabled="state.onlineEnabled"
+          :error-message="state.errorMessage"
+          @create-room="createOnlineRoom"
+          @join-room="joinOnlineRoom"
+          @clear-invite="clearInviteCode"
+          @open-rules="rulesOpen = true"
+        />
 
-      <WaitingRoom
-        v-else-if="state.mode === 'online-lobby' && state.roomCode"
-        :room-code="state.roomCode"
-        :players="state.lobbyPlayers"
-        :my-peer-id="state.myPeerId"
-        :my-avatar="state.myAvatar"
-        :is-host="state.role === 'host'"
-        :match-settings="state.matchSettings"
-        :presence-by-player-id="state.presenceByPlayerId"
-        :error-message="state.errorMessage"
-        @start-match="startOnlineMatch"
-        @update-avatar="updateLobbyAvatar"
-        @update-settings="updateMatchSettings"
-        @leave-room="leaveTable"
-      />
+        <WaitingRoom
+          v-else-if="state.mode === 'online-lobby' && state.roomCode"
+          :room-code="state.roomCode"
+          :players="state.lobbyPlayers"
+          :my-peer-id="state.myPeerId"
+          :my-avatar="state.myAvatar"
+          :is-host="state.role === 'host'"
+          :match-settings="state.matchSettings"
+          :presence-by-player-id="state.presenceByPlayerId"
+          :error-message="state.errorMessage"
+          @start-match="startOnlineMatch"
+          @update-avatar="updateLobbyAvatar"
+          @update-settings="updateMatchSettings"
+          @leave-room="leaveTable"
+        />
+      </div>
 
       <div
         v-else-if="state.view"

@@ -26,7 +26,7 @@ const bugMailto = computed(() =>
 
 <template>
   <footer
-    class="w-full max-w-[860px] mx-auto mt-6 pt-3 border-t border-white/[0.06] flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-xs text-white/45"
+    class="w-full max-w-[920px] mx-auto shrink-0 home-footer border-t border-white/[0.06] flex flex-wrap items-center justify-center gap-x-3 sm:gap-x-4 gap-y-1 text-[11px] sm:text-xs text-white/45"
   >
     <span>
       {{ t.footer.madeByPrefix }}<a

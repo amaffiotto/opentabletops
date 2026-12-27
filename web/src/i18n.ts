@@ -70,6 +70,9 @@ const IT_MESSAGES = {
     switchLangTitle: 'Switch to English',
   },
   lobby: {
+    tabCreate: 'Crea stanza',
+    tabJoin: 'Entra con codice',
+    roomCodeLabel: 'Codice stanza (4 caratteri)',
     invitedTitle: 'Sei stato invitato al tavolo',
     homeTitle: 'Scala 40 con gli amici',
     invitedPrefix: 'Scegli nome e avatar per entrare nella stanza',
@@ -357,6 +360,9 @@ const EN_MESSAGES: Messages = {
     switchLangTitle: 'Passa all’italiano',
   },
   lobby: {
+    tabCreate: 'Create room',
+    tabJoin: 'Join with code',
+    roomCodeLabel: 'Room code (4 characters)',
     invitedTitle: 'You were invited to a table',
     homeTitle: 'Scala 40 with friends',
     invitedPrefix: 'Pick your name and avatar to join room',

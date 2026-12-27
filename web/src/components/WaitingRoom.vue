@@ -102,7 +102,7 @@ function selectPointLimit(limit: number | null): void {
 
 <template>
   <div class="w-full max-w-[780px] mx-auto bg-[#23211e] border border-[#383530] rounded-xl overflow-hidden shadow-lg grid grid-cols-1 md:grid-cols-[1.15fr_1fr]">
-    <section class="p-6 border-b md:border-b-0 md:border-r border-[#3a3733] flex flex-col gap-4">
+    <section class="p-4 sm:p-5 border-b md:border-b-0 md:border-r border-[#3a3733] flex flex-col gap-3.5 sm:gap-4">
       <div class="flex items-center justify-between">
         <h2 class="font-display text-lg font-bold text-white tracking-tight">
           {{ t.waiting.players(players.length, MAX_SLOTS) }}
@@ -127,12 +127,12 @@ function selectPointLimit(limit: number | null): void {
         />
       </div>
 
-      <ul class="space-y-2.5">
+      <ul class="space-y-2">
         <li
           v-for="player in players"
           :key="player.id"
           :class="[
-            'flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl border',
+            'flex items-center justify-between gap-3 px-3 py-2 rounded-xl border',
             player.id === myPeerId
               ? 'bg-[#302e2b] border-[#81b64c]/60'
               : 'bg-[#2b2926] border-white/[0.06]',
@@ -143,7 +143,7 @@ function selectPointLimit(limit: number | null): void {
               <img
                 :src="resolveAvatarSrc(player.avatar)"
                 :alt="player.name"
-                class="w-11 h-11 rounded-lg object-cover bg-[#1f1d1b] ring-1 ring-white/10"
+                class="w-9 h-9 sm:w-10 sm:h-10 rounded-lg object-cover bg-[#1f1d1b] ring-1 ring-white/10"
               />
               <span
                 :class="[
@@ -178,16 +178,16 @@ function selectPointLimit(limit: number | null): void {
         <li
           v-for="slot in emptySlots"
           :key="`empty-${slot}`"
-          class="flex items-center gap-3 px-3 py-2.5 rounded-xl border border-dashed border-white/15 bg-black/10"
+          class="flex items-center gap-3 px-3 py-2 rounded-xl border border-dashed border-white/15 bg-black/10"
         >
-          <div class="w-11 h-11 rounded-lg bg-[#302e2b]/70 shrink-0" />
+          <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-lg bg-[#302e2b]/70 shrink-0" />
           <span class="text-sm text-white/35">{{ t.waiting.openSeat }}</span>
         </li>
       </ul>
     </section>
 
-    <section class="p-6 flex flex-col justify-between gap-6 bg-[#23211e]">
-      <div class="space-y-4">
+    <section class="p-4 sm:p-5 flex flex-col justify-between gap-3.5 sm:gap-4 bg-[#23211e]">
+      <div class="space-y-3">
         <div>
           <h1 class="text-lg font-extrabold text-white tracking-tight">
             {{ t.waiting.inviteHeading }}
@@ -197,7 +197,7 @@ function selectPointLimit(limit: number | null): void {
           </p>
         </div>
 
-        <div class="p-3.5 rounded-xl bg-[#2c2a27] border border-[#3f3c37] space-y-2.5">
+        <div class="p-3 rounded-xl bg-[#2c2a27] border border-[#3f3c37] space-y-2">
           <div class="flex items-center justify-between text-xs">
             <span class="text-white/55">{{ t.waiting.roomCode }}</span>
             <span class="font-extrabold text-base tracking-widest text-white tabular-nums">
@@ -211,7 +211,7 @@ function selectPointLimit(limit: number | null): void {
             <button
               v-if="canNativeShare"
               type="button"
-              class="btn-play flex-1 py-2.5 rounded-lg text-sm font-bold cursor-pointer"
+              class="btn-play flex-1 py-2 rounded-lg text-sm font-bold cursor-pointer"
               @click="shareInviteLink"
             >
               {{ t.waiting.shareLink }}
@@ -219,7 +219,7 @@ function selectPointLimit(limit: number | null): void {
             <button
               type="button"
               :class="[
-                'btn-secondary py-2.5 rounded-lg text-sm font-bold cursor-pointer',
+                'btn-secondary py-2 rounded-lg text-sm font-bold cursor-pointer',
                 canNativeShare ? 'px-3.5' : 'w-full',
               ]"
               @click="copyInviteLink"
@@ -229,7 +229,7 @@ function selectPointLimit(limit: number | null): void {
           </div>
         </div>
 
-        <div class="p-3.5 rounded-xl bg-[#2c2a27] border border-[#3f3c37] space-y-2.5">
+        <div class="p-3 rounded-xl bg-[#2c2a27] border border-[#3f3c37] space-y-2">
           <div class="flex items-center justify-between gap-2">
             <h3 class="text-xs font-extrabold text-white tracking-tight">
               {{ t.waiting.settingsHeading }}
@@ -308,12 +308,12 @@ function selectPointLimit(limit: number | null): void {
         </p>
       </div>
 
-      <div class="space-y-2.5">
+      <div class="space-y-2">
         <template v-if="isHost">
           <button
             type="button"
             :disabled="!canStart"
-            class="btn-play w-full py-3.5 rounded-lg text-base font-extrabold cursor-pointer"
+            class="btn-play w-full py-2.5 sm:py-3 rounded-lg text-sm sm:text-base font-extrabold cursor-pointer"
             @click="emit('startMatch')"
           >
             {{ t.waiting.startMatch }}
@@ -324,7 +324,7 @@ function selectPointLimit(limit: number | null): void {
         </template>
         <p
           v-else
-          class="text-center text-sm font-semibold text-white/75 py-3 px-4 rounded-lg bg-[#2c2a27] border border-white/10"
+          class="text-center text-sm font-semibold text-white/75 py-2.5 px-4 rounded-lg bg-[#2c2a27] border border-white/10"
         >
           {{ t.waiting.waitingHost }}
         </p>
