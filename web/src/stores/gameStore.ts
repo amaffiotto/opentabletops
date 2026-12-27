@@ -24,6 +24,7 @@ import {
   type PersistedRoomSession,
 } from '../utils/roomSession';
 import { playChatSound } from '../utils/sound';
+import { isKnownAppPath } from '../utils/routing';
 
 const SIGNALING_WS_URL = (import.meta.env.VITE_SIGNALING_WS_URL as string | undefined) ?? '';
 const NAME_STORAGE_KEY = 'opentabletop_player_name';
@@ -102,7 +103,7 @@ const state = reactive<StoreState>({
 if (typeof window !== 'undefined') {
   startRoomOwnershipResponder(() => ({ roomCode: state.roomCode, peerId: state.myPeerId }));
   bindPresenceLifecycle();
-  if (SIGNALING_WS_URL.length > 0) {
+  if (SIGNALING_WS_URL.length > 0 && isKnownAppPath(window.location.pathname)) {
     void tryAutoResumeSession();
   }
 }

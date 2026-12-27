@@ -7,6 +7,7 @@ import DrawnCardOverlay from './components/DrawnCardOverlay.vue';
 import LeaveConfirmModal from './components/LeaveConfirmModal.vue';
 import LeftRail from './components/LeftRail.vue';
 import LobbyEntry from './components/LobbyEntry.vue';
+import NotFoundPage from './components/NotFoundPage.vue';
 import PlayerHand from './components/PlayerHand.vue';
 import PlayerStrip from './components/PlayerStrip.vue';
 import RoundOverOverlay from './components/RoundOverOverlay.vue';
@@ -17,6 +18,7 @@ import WaitingRoom from './components/WaitingRoom.vue';
 import { translateErrorMessage, useI18n } from './i18n';
 import { useGameStore } from './stores/gameStore';
 import type { Card } from './types/scala40';
+import { isKnownAppPath } from './utils/routing';
 import {
   isSoundMuted,
   playCardDiscardSound,
@@ -58,6 +60,18 @@ const stagedGroups = ref<number[][]>([]);
 const rulesOpen = ref(false);
 const leaveModalOpen = ref(false);
 const soundMuted = ref(isSoundMuted());
+const isNotFound = ref(
+  typeof window !== 'undefined' ? !isKnownAppPath(window.location.pathname) : false,
+);
+
+/** Updates the 404 flag when browser history navigation changes `location.pathname`. */
+function handlePopState(): void {
+  isNotFound.value = !isKnownAppPath(window.location.pathname);
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('popstate', handlePopState);
+}
 
 const alertMessage = ref<string | null>(null);
 const turnBannerVisible = ref(false);
@@ -227,6 +241,9 @@ watch(
 );
 
 onBeforeUnmount(() => {
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('popstate', handlePopState);
+  }
   clearDrawAnimation();
   hideTurnBanner();
   if (alertTimer) {
@@ -518,7 +535,10 @@ function handleRematchVote(status: 'accepted' | 'declined' | 'cancel'): void {
 </script>
 
 <template>
+  <NotFoundPage v-if="isNotFound" />
+
   <div
+    v-else
     :class="[
       'flex flex-col lg:flex-row bg-[#302e2b] text-[#e8e6e1]',
       inMatch ? 'h-dvh max-h-dvh overflow-hidden' : 'min-h-dvh',

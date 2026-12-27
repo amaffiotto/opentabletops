@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { translateErrorMessage } from '../i18n';
 import { buildBugReportMailto } from '../utils/bugReport';
+import { isKnownAppPath } from '../utils/routing';
 
 describe('error message translation', () => {
   it('translates dynamic Scala 40 engine and room errors into English while preserving Italian', () => {
@@ -27,5 +28,13 @@ describe('error message translation', () => {
     expect(url).toContain('subject=%5BBug%5D%20opentabletops.com');
     expect(url).toContain('body=Line%201%0ALine%202');
     expect(url).not.toContain('+');
+  });
+
+  it('recognizes only root and index.html as valid app paths', () => {
+    expect(isKnownAppPath('/')).toBe(true);
+    expect(isKnownAppPath('/index.html')).toBe(true);
+    expect(isKnownAppPath('')).toBe(true);
+    expect(isKnownAppPath('/missing')).toBe(false);
+    expect(isKnownAppPath('/rooms/K7P2')).toBe(false);
   });
 });
