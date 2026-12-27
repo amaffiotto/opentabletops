@@ -6,7 +6,7 @@
   </picture>
 </p>
 
-*Artwork made by my loving girlfriend Nina <3 [@Ninazza](https://github.com/Ninazza)
+*Artwork made by my loving girlfriend Nina <3 [@ninaconlaennee](https://www.instagram.com/ninaconlaennee/)
 
 # opentabletops.com
 
@@ -167,7 +167,7 @@ Copy `web/.env.example` to `web/.env.local` and set `VITE_SIGNALING_WS_URL` to c
 
 ## Credits & License
 
-- **Artwork:** The **OpenTableTop** crab mascot logo and brand illustrations were created by **[@Ninazza](https://github.com/Ninazza)**.
+- **Artwork:** The **OpenTableTop** crab mascot logo and brand illustrations were created by **[@ninaconlaennee](https://www.instagram.com/ninaconlaennee/)**.
 - **Playing Card Artwork:** Vector French playing cards (`web/public/svg-cards.svg`) are from **[SVG-cards](https://github.com/htdebeer/SVG-cards)** by David Bellot & Huub de Beer, licensed under **LGPL-2.1** (`web/public/LICENSE-SVG-CARDS.txt`).
 - **Source Code License:** Licensed under the **[GNU Affero General Public License v3.0 (`AGPL-3.0-only`)](./LICENSE)** — anyone running a modified version as a network service must also make their source code available under the same license.
-- **Brand & Artwork Notice:** The `opentabletops.com` / `OpenTableTop` name and the original crab artwork by [@Ninazza](https://github.com/Ninazza) are not licensed under the AGPL for impersonation or unauthorized re-branding of forks; please replace them with your own name and artwork if you deploy a derivative site.
+- **Brand & Artwork Notice:** The `opentabletops.com` / `OpenTableTop` name and the original crab artwork by [@ninaconlaennee](https://www.instagram.com/ninaconlaennee/) are not licensed under the AGPL for impersonation or unauthorized re-branding of forks; please replace them with your own name and artwork if you deploy a derivative site.

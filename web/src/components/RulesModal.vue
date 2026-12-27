@@ -65,7 +65,12 @@ const bugMailto = computed(() =>
 
       <div class="mt-4 pt-3 border-t border-white/[0.06] flex flex-wrap items-center justify-between gap-2 text-[11px] text-white/45">
         <span>
-          {{ t.footer.madeByPrefix }}<strong class="font-semibold text-white/65">Andrea Maffiotto</strong>{{ t.footer.madeBySuffix }}
+          {{ t.footer.madeByPrefix }}<a
+            href="https://amaffiotto.dev"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="font-semibold text-white/65 hover:text-white transition-colors"
+          >amaffiotto.dev</a>{{ t.footer.madeBySuffix }}
         </span>
         <div class="flex items-center gap-3">
           <a

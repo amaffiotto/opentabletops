@@ -331,7 +331,7 @@ const IT_MESSAGES = {
       },
       {
         heading: '4. Licenze e crediti',
-        body: 'Il codice sorgente è rilasciato sotto licenza GNU AGPL-3.0. Mascotte granchio realizzata da Nina (@Ninazza). Mazzo di carte vettoriali francesi basato su SVG-cards di David Bellot e Huub de Beer (licenza LGPL-2.1).',
+        body: 'Il codice sorgente è rilasciato sotto licenza GNU AGPL-3.0. Mascotte granchio realizzata da Nina (@ninaconlaennee). Mazzo di carte vettoriali francesi basato su SVG-cards di David Bellot e Huub de Beer (licenza LGPL-2.1).',
       },
     ],
   },
@@ -616,7 +616,7 @@ const EN_MESSAGES: Messages = {
       },
       {
         heading: '4. Licenses and credits',
-        body: 'Source code is licensed under GNU AGPL-3.0. Crab mascot artwork by Nina (@Ninazza). Vector French playing cards powered by SVG-cards by David Bellot and Huub de Beer (LGPL-2.1).',
+        body: 'Source code is licensed under GNU AGPL-3.0. Crab mascot artwork by Nina (@ninaconlaennee). Vector French playing cards powered by SVG-cards by David Bellot and Huub de Beer (LGPL-2.1).',
       },
     ],
   },

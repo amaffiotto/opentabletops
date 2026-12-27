@@ -29,10 +29,15 @@ const bugMailto = computed(() =>
     class="w-full max-w-[860px] mx-auto mt-6 pt-3 border-t border-white/[0.06] flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-xs text-white/45"
   >
     <span>
-      {{ t.footer.madeByPrefix }}<strong class="font-semibold text-white/70">Andrea Maffiotto</strong>{{ t.footer.madeBySuffix }}
+      {{ t.footer.madeByPrefix }}<a
+        href="https://amaffiotto.dev"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="font-semibold text-white/70 hover:text-white transition-colors"
+      >amaffiotto.dev</a>{{ t.footer.madeBySuffix }}
     </span>
     <a
-      href="https://github.com/Ninazza"
+      href="https://www.instagram.com/ninaconlaennee/"
       target="_blank"
       rel="noopener noreferrer"
       class="hover:text-white/80 transition-colors"
