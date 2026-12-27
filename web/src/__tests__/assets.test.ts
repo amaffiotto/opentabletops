@@ -54,4 +54,26 @@ describe('public brand, avatar, and SVG card assets', () => {
     expect(cardSvgSymbolId({ id: 4, kind: { type: 'joker' } })).toBe('joker_red');
     expect(cardSvgSymbolId({ id: 5, kind: { type: 'joker' } })).toBe('joker_black');
   });
+
+  it('ships valid PWA manifest, launcher icons, and service worker', () => {
+    const manifestPath = resolve(process.cwd(), 'public', 'manifest.webmanifest');
+    const swPath = resolve(process.cwd(), 'public', 'sw.js');
+    const appleIconPath = resolve(process.cwd(), 'public', 'icons', 'apple-touch-icon.png');
+    expect(existsSync(manifestPath)).toBe(true);
+    expect(existsSync(swPath)).toBe(true);
+    expect(existsSync(appleIconPath)).toBe(true);
+
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf-8')) as {
+      display: string;
+      icons: Array<{ src: string }>;
+    };
+    expect(manifest.display).toBe('standalone');
+    expect(manifest.icons.length).toBeGreaterThanOrEqual(3);
+    for (const icon of manifest.icons) {
+      const iconPath = resolve(process.cwd(), 'public', icon.src.replace(/^\//, ''));
+      expect(existsSync(iconPath), `Missing PWA icon: ${iconPath}`).toBe(true);
+      const bytes = readFileSync(iconPath);
+      expect(Array.from(bytes.subarray(0, 8))).toEqual(PNG_SIGNATURE);
+    }
+  });
 });

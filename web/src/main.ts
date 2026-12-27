@@ -7,4 +7,17 @@ import { createApp } from 'vue';
 import App from './App.vue';
 import './style.css';
 
+/** Registers the PWA Service Worker strictly in production builds so dev HMR stays unaffected. */
+function registerServiceWorker(): void {
+  if (!import.meta.env.PROD || !('serviceWorker' in navigator)) {
+    return;
+  }
+  window.addEventListener('load', () => {
+    void navigator.serviceWorker.register('/sw.js').catch(() => {
+      // Ignore registration failures in restricted browser privacy modes.
+    });
+  });
+}
+
 createApp(App).mount('#app');
+registerServiceWorker();
