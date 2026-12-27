@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useI18n } from '../i18n';
 import type { Card } from '../types/scala40';
+import { CARD_SVG_VIEWBOX, cardBackHref } from '../utils/cardSvg';
 import PlayingCard from './PlayingCard.vue';
 
 defineProps<{
@@ -9,6 +10,7 @@ defineProps<{
 }>();
 
 const { t } = useI18n();
+const backHref = cardBackHref();
 </script>
 
 <template>
@@ -23,22 +25,26 @@ const { t } = useI18n();
         stage === 'glide' ? 'draw-glide-end' : 'translate-y-0 scale-100 opacity-100',
       ]"
     >
-      <span class="px-2.5 py-0.5 rounded-full bg-[#1f1e1c]/90 border border-[#81b64c]/60 text-[11px] font-bold text-[#a9da78] shadow">
+      <span class="px-2.5 py-0.5 rounded bg-[#1d1b18]/92 border border-white/15 text-[11px] font-semibold text-white shadow">
         {{ t.game.youDrew }}
       </span>
 
-      <div class="perspective-900 w-[76px] h-[110px] sm:w-[88px] sm:h-[126px]">
+      <div class="perspective-900 w-[76px] h-[110px] sm:w-[90px] sm:h-[130px]">
         <div
           :class="[
             'draw-flip-inner preserve-3d relative w-full h-full',
             stage === 'flip' || stage === 'glide' ? 'rotate-y-180' : '',
           ]"
         >
-          <div class="card-back backface-hidden absolute inset-0 rounded-[9px] shadow-2xl" />
+          <div class="card-svg-shadow backface-hidden absolute inset-0 rounded-[8px] overflow-hidden bg-white ring-1 ring-black/25">
+            <svg :viewBox="CARD_SVG_VIEWBOX" class="w-full h-full block" aria-hidden="true">
+              <use :href="backHref" fill="#1e3a5f" />
+            </svg>
+          </div>
           <div class="backface-hidden rotate-y-180 absolute inset-0 flex items-center justify-center">
             <PlayingCard
               :card="card"
-              class="!w-full !h-full !rounded-[9px] shadow-2xl ring-2 ring-[#81b64c]/80"
+              class="!w-full !h-full !rounded-[8px] ring-2 ring-[#81b64c]/80"
             />
           </div>
         </div>

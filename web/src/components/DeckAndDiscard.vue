@@ -2,6 +2,7 @@
 import { ref } from 'vue';
 import { useI18n } from '../i18n';
 import type { Card } from '../types/scala40';
+import { CARD_SVG_VIEWBOX, cardBackHref } from '../utils/cardSvg';
 import PlayingCard from './PlayingCard.vue';
 
 const props = defineProps<{
@@ -21,6 +22,7 @@ const emit = defineEmits<{
 
 const { t } = useI18n();
 const rejectedPile = ref<'deck' | 'discard' | null>(null);
+const backHref = cardBackHref();
 let rejectTimer: ReturnType<typeof setTimeout> | null = null;
 
 /** Briefly triggers the red flash and shake feedback on the rejected pile. */
@@ -69,30 +71,40 @@ function handleDiscardClick(): void {
       >
         <div
           v-if="deckCount > 2"
-          class="card-back absolute inset-0 translate-x-[4px] translate-y-[4px] rounded-[7px] opacity-65 pointer-events-none"
+          class="absolute inset-0 translate-x-[4px] translate-y-[4px] rounded-[6px] bg-white ring-1 ring-black/25 opacity-70 pointer-events-none"
         />
         <div
           v-if="deckCount > 1"
-          class="card-back absolute inset-0 translate-x-[2px] translate-y-[2px] rounded-[7px] opacity-85 pointer-events-none"
+          class="absolute inset-0 translate-x-[2px] translate-y-[2px] rounded-[6px] bg-white ring-1 ring-black/25 opacity-85 pointer-events-none"
         />
         <button
           type="button"
+          :aria-label="canDrawDeck ? t.game.drawFromDeck : t.game.deck"
           :class="[
-            'card-back relative w-[58px] h-[84px] sm:w-[64px] sm:h-[92px] rounded-[7px] flex flex-col items-center justify-center transition-all duration-150',
+            'card-svg-shadow relative w-[56px] h-[81px] sm:w-[68px] sm:h-[98px] rounded-[6px] bg-white overflow-hidden p-0 block transition-all duration-150',
             rejectedPile === 'deck'
               ? 'ring-3 ring-red-500 cursor-not-allowed'
               : canDrawDeck
                 ? 'ring-2 ring-[#81b64c] cursor-pointer hover:-translate-y-1'
-                : 'opacity-90 cursor-not-allowed',
+                : 'ring-1 ring-black/20 opacity-95 cursor-not-allowed',
           ]"
           @click="handleDeckClick"
         >
-          <span class="text-base sm:text-lg font-extrabold text-white tabular-nums drop-shadow">
+          <svg
+            :viewBox="CARD_SVG_VIEWBOX"
+            class="w-full h-full block pointer-events-none"
+            aria-hidden="true"
+          >
+            <use :href="backHref" fill="#1e3a5f" />
+          </svg>
+          <span
+            class="absolute bottom-1.5 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded bg-[#1a1917]/88 border border-white/15 text-[11px] font-bold leading-none text-white tabular-nums"
+          >
             {{ deckCount }}
           </span>
           <span
             v-if="rejectedPile === 'deck'"
-            class="absolute inset-0 rounded-[7px] bg-red-600/45 flex items-center justify-center"
+            class="absolute inset-0 bg-red-600/45 flex items-center justify-center"
             aria-hidden="true"
           >
             <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.6">
@@ -121,12 +133,12 @@ function handleDiscardClick(): void {
       >
         <div
           v-if="discardTop && discardCount > 1"
-          class="card-paper absolute inset-0 translate-x-[2px] translate-y-[2px] rounded-[7px] opacity-40 pointer-events-none"
+          class="absolute inset-0 translate-x-[2px] translate-y-[2px] rounded-[6px] bg-white ring-1 ring-black/20 opacity-45 pointer-events-none"
         />
         <div
           v-if="discardTop"
           :class="[
-            'relative rounded-[7px]',
+            'relative rounded-[6px]',
             rejectedPile === 'discard' ? 'ring-3 ring-red-500' : '',
           ]"
         >
@@ -138,7 +150,7 @@ function handleDiscardClick(): void {
           />
           <span
             v-if="rejectedPile === 'discard'"
-            class="absolute inset-0 rounded-[7px] bg-red-600/40 pointer-events-none flex items-center justify-center"
+            class="absolute inset-0 rounded-[6px] bg-red-600/40 pointer-events-none flex items-center justify-center"
             aria-hidden="true"
           >
             <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.6">
@@ -150,7 +162,7 @@ function handleDiscardClick(): void {
         <button
           v-else
           type="button"
-          class="w-[58px] h-[84px] sm:w-[64px] sm:h-[92px] rounded-[7px] bg-black/15 border border-white/15 flex items-center justify-center text-xs text-white/45 cursor-not-allowed"
+          class="w-[56px] h-[81px] sm:w-[68px] sm:h-[98px] rounded-[6px] bg-black/15 border border-white/15 flex items-center justify-center text-xs text-white/45 cursor-not-allowed"
           @click="handleDiscardClick"
         >
           {{ t.game.empty }}

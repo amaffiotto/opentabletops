@@ -2,9 +2,18 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { AVATAR_CATALOG } from '../utils/avatars';
+import { cardSvgSymbolId } from '../utils/cardSvg';
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const LOGO_FILES = ['logo-crab.png', 'logo-crab-dark.png', 'logo-crab-icon.png', 'favicon.png'];
+const REQUIRED_SVG_SYMBOLS = [
+  'club_1',
+  'heart_queen',
+  'spade_1',
+  'joker_red',
+  'joker_black',
+  'alternate-back',
+];
 
 /** Asserts that a PNG under `public/` exists, has a valid header, and includes an alpha channel. */
 function assertTransparentPng(relativePath: string): void {
@@ -15,7 +24,7 @@ function assertTransparentPng(relativePath: string): void {
   expect(bytes[25]).toBe(6);
 }
 
-describe('public brand and avatar assets', () => {
+describe('public brand, avatar, and SVG card assets', () => {
   it('ships valid RGBA logos/favicon and backs every avatar entry with a file', () => {
     for (const file of LOGO_FILES) {
       assertTransparentPng(file);
@@ -26,5 +35,23 @@ describe('public brand and avatar assets', () => {
       const diskPath = resolve(process.cwd(), 'public', avatar.src.replace(/^\//, ''));
       expect(existsSync(diskPath), `Missing avatar asset: ${diskPath}`).toBe(true);
     }
+  });
+
+  it('ships SVG-cards sprite with license and maps cards to valid symbol IDs', () => {
+    const svgPath = resolve(process.cwd(), 'public', 'svg-cards.svg');
+    const licensePath = resolve(process.cwd(), 'public', 'LICENSE-SVG-CARDS.txt');
+    expect(existsSync(svgPath)).toBe(true);
+    expect(existsSync(licensePath)).toBe(true);
+
+    const svgContent = readFileSync(svgPath, 'utf-8');
+    for (const symbolId of REQUIRED_SVG_SYMBOLS) {
+      expect(svgContent, `Missing SVG symbol: ${symbolId}`).toContain(`id="${symbolId}"`);
+    }
+
+    expect(cardSvgSymbolId({ id: 1, kind: { type: 'standard', suit: 'hearts', rank: 'queen' } })).toBe('heart_queen');
+    expect(cardSvgSymbolId({ id: 2, kind: { type: 'standard', suit: 'spades', rank: 'ace' } })).toBe('spade_1');
+    expect(cardSvgSymbolId({ id: 3, kind: { type: 'standard', suit: 'clubs', rank: 'ten' } })).toBe('club_10');
+    expect(cardSvgSymbolId({ id: 4, kind: { type: 'joker' } })).toBe('joker_red');
+    expect(cardSvgSymbolId({ id: 5, kind: { type: 'joker' } })).toBe('joker_black');
   });
 });

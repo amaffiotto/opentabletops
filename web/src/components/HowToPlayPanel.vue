@@ -107,7 +107,7 @@ function stopAutoCycle(): void {
       </div>
 
       <div
-        class="felt-board rounded-xl p-3.5 min-h-[152px] flex flex-col items-center justify-center gap-3 overflow-hidden"
+        class="felt-board rounded-xl p-4 min-h-[164px] flex flex-col items-center justify-center gap-3 overflow-hidden"
       >
         <template v-if="activeStep.id === 'invite'">
           <div class="flex items-center justify-center gap-3 w-full">
@@ -115,55 +115,55 @@ function stopAutoCycle(): void {
               <img
                 src="/avatars/avatar-1.svg"
                 alt=""
-                class="w-11 h-11 rounded-full border-2 border-[#81b64c] bg-[#302e2b] shadow"
+                class="w-11 h-11 rounded-lg ring-2 ring-[#81b64c] bg-[#282623] shadow"
               />
-              <span class="text-[11px] font-bold text-white/90">{{ t.howToPlay.host }}</span>
+              <span class="text-[11px] font-semibold text-white/90">{{ t.howToPlay.host }}</span>
             </div>
             <div class="flex flex-col items-center gap-1 px-2">
-              <span class="px-2.5 py-1 rounded-md bg-black/35 border border-white/15 text-[11px] font-bold text-white tabular-nums whitespace-nowrap">
+              <span class="px-2.5 py-1 rounded bg-[#1a1917]/80 border border-white/15 text-[11px] font-semibold text-white tabular-nums whitespace-nowrap">
                 ?room=K7P2
               </span>
-              <span class="text-[10px] font-semibold text-[#c5e5a3]">{{ t.howToPlay.shareLink }}</span>
+              <span class="text-[10px] font-medium text-white/75">{{ t.howToPlay.shareLink }}</span>
             </div>
             <div class="flex flex-col items-center gap-1.5">
               <img
                 src="/avatars/avatar-3.svg"
                 alt=""
-                class="w-11 h-11 rounded-full border-2 border-white/25 bg-[#302e2b] shadow"
+                class="w-11 h-11 rounded-lg ring-1 ring-white/25 bg-[#282623] shadow"
               />
-              <span class="text-[11px] font-bold text-white/90">{{ t.howToPlay.guest }}</span>
+              <span class="text-[11px] font-semibold text-white/90">{{ t.howToPlay.guest }}</span>
             </div>
           </div>
-          <span class="px-2.5 py-0.5 rounded-full bg-[#81b64c]/25 border border-[#81b64c]/60 text-[11px] font-bold text-[#d7f0ba]">
+          <span class="text-[11px] font-semibold text-[#c5e5a3]">
             {{ t.howToPlay.ready }}
           </span>
         </template>
 
         <template v-else-if="activeStep.id === 'open40'">
           <div class="flex items-center justify-center gap-3 sm:gap-4 flex-wrap">
-            <div class="flex items-center -space-x-2.5">
-              <PlayingCard v-for="card in SAMPLE_RUN_CARDS" :key="card.id" :card="card" compact />
+            <div class="flex items-center -space-x-3">
+              <PlayingCard v-for="card in SAMPLE_RUN_CARDS" :key="card.id" :card="card" size="md" />
             </div>
-            <div class="flex items-center -space-x-2.5">
-              <PlayingCard v-for="card in SAMPLE_SET_CARDS" :key="card.id" :card="card" compact />
+            <div class="flex items-center -space-x-3">
+              <PlayingCard v-for="card in SAMPLE_SET_CARDS" :key="card.id" :card="card" size="md" />
             </div>
           </div>
-          <span class="px-2.5 py-0.5 rounded-full bg-[#81b64c]/25 border border-[#81b64c]/60 text-[11px] font-bold text-[#d7f0ba] tabular-nums">
+          <span class="text-[11px] font-semibold text-[#d7e8c4] tabular-nums">
             {{ t.howToPlay.openingBadge }}
           </span>
         </template>
 
         <template v-else>
-          <div class="flex items-center justify-center -space-x-2">
+          <div class="flex items-center justify-center -space-x-3">
             <PlayingCard
               v-for="card in SAMPLE_JOKER_RUN"
               :key="card.id"
               :card="card"
               :highlighted="card.kind.type === 'joker'"
-              compact
+              size="md"
             />
           </div>
-          <span class="px-2.5 py-0.5 rounded-full bg-[#e5a93c]/20 border border-[#e5a93c]/60 text-[11px] font-bold text-[#f7dca2]">
+          <span class="text-[11px] font-semibold text-[#f3d492]">
             {{ t.howToPlay.finishBadge }}
           </span>
         </template>

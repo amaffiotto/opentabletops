@@ -103,9 +103,9 @@ function presenceDotClass(playerId: string): string {
 
 <template>
   <div class="absolute inset-0 z-40 bg-black/60 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-4 rounded-xl">
-    <div class="w-full max-w-sm bg-[#262421] border border-[#3d3a36] rounded-2xl p-5 sm:p-6 shadow-2xl">
+    <div class="w-full max-w-sm bg-[#23211e] border border-[#383530] rounded-xl p-5 sm:p-6 shadow-xl">
       <div class="text-center mb-4">
-        <h2 class="text-xl sm:text-2xl font-extrabold text-white tracking-tight">
+        <h2 class="font-display text-xl sm:text-2xl font-bold text-white tracking-tight">
           {{ headline }}
         </h2>
         <p v-if="forfeiterName" class="text-xs text-white/60 mt-1">

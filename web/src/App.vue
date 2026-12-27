@@ -6,6 +6,7 @@ import DeckAndDiscard from './components/DeckAndDiscard.vue';
 import DrawnCardOverlay from './components/DrawnCardOverlay.vue';
 import LeaveConfirmModal from './components/LeaveConfirmModal.vue';
 import LeftRail from './components/LeftRail.vue';
+import LegalModal, { type LegalTab } from './components/LegalModal.vue';
 import LobbyEntry from './components/LobbyEntry.vue';
 import NotFoundPage from './components/NotFoundPage.vue';
 import PlayerHand from './components/PlayerHand.vue';
@@ -59,7 +60,15 @@ const selectedIds = ref<number[]>([]);
 const stagedGroups = ref<number[][]>([]);
 const rulesOpen = ref(false);
 const leaveModalOpen = ref(false);
+const legalOpen = ref(false);
+const legalTab = ref<LegalTab>('privacy');
 const soundMuted = ref(isSoundMuted());
+
+/** Opens the bilingual Privacy Policy / Terms of Service modal on the requested tab. */
+function openLegal(tab: LegalTab): void {
+  legalTab.value = tab;
+  legalOpen.value = true;
+}
 const isNotFound = ref(
   typeof window !== 'undefined' ? !isKnownAppPath(window.location.pathname) : false,
 );
@@ -713,7 +722,7 @@ function handleRematchVote(status: 'accepted' | 'declined' | 'cancel'): void {
         </div>
       </div>
 
-      <AppFooter v-if="!inMatch" :context="footerContext" />
+      <AppFooter v-if="!inMatch" :context="footerContext" @open-legal="openLegal" />
     </main>
 
     <ChatPanel
@@ -733,5 +742,12 @@ function handleRematchVote(status: 'accepted' | 'declined' | 'cancel'): void {
     />
 
     <RulesModal :open="rulesOpen" :bug-context="footerContext" @close="rulesOpen = false" />
+
+    <LegalModal
+      :open="legalOpen"
+      :active-tab="legalTab"
+      @update:active-tab="legalTab = $event"
+      @close="legalOpen = false"
+    />
   </div>
 </template>

@@ -2,6 +2,7 @@
 import { computed } from 'vue';
 import { useI18n } from '../i18n';
 import { buildBugReportMailto } from '../utils/bugReport';
+import type { LegalTab } from './LegalModal.vue';
 
 const props = withDefaults(
   defineProps<{
@@ -12,6 +13,10 @@ const props = withDefaults(
   },
 );
 
+const emit = defineEmits<{
+  openLegal: [tab: LegalTab];
+}>();
+
 const { t } = useI18n();
 
 const bugMailto = computed(() =>
@@ -21,7 +26,7 @@ const bugMailto = computed(() =>
 
 <template>
   <footer
-    class="w-full max-w-[860px] mx-auto mt-6 pt-3 border-t border-white/[0.06] flex flex-wrap items-center justify-center gap-x-5 gap-y-1.5 text-xs text-white/45"
+    class="w-full max-w-[860px] mx-auto mt-6 pt-3 border-t border-white/[0.06] flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-xs text-white/45"
   >
     <span>
       {{ t.footer.madeByPrefix }}<strong class="font-semibold text-white/70">Andrea Maffiotto</strong>{{ t.footer.madeBySuffix }}
@@ -40,6 +45,20 @@ const bugMailto = computed(() =>
     >
       {{ t.footer.reportBug }}
     </a>
+    <button
+      type="button"
+      class="hover:text-white/80 transition-colors cursor-pointer"
+      @click="emit('openLegal', 'privacy')"
+    >
+      {{ t.legal.privacyLink }}
+    </button>
+    <button
+      type="button"
+      class="hover:text-white/80 transition-colors cursor-pointer"
+      @click="emit('openLegal', 'terms')"
+    >
+      {{ t.legal.termsLink }}
+    </button>
     <a
       href="https://github.com/amaffiotto/opentabletops"
       target="_blank"

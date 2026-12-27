@@ -71,11 +71,11 @@ function handleMeldAction(meld: Meld, canAttach: boolean, replaceableJokerId: nu
         :role="canAttach || replaceableJokerId !== null ? 'button' : undefined"
         :tabindex="canAttach || replaceableJokerId !== null ? 0 : undefined"
         :class="[
-          'relative rounded-xl p-1 sm:p-1.5 transition-all duration-150',
+          'relative rounded-lg p-1 sm:p-1.5 transition-all duration-150',
           replaceableJokerId !== null
-            ? 'meld-joker-glow bg-[#f0b429]/25 hover:bg-[#f0b429]/35 scale-[1.03] cursor-pointer z-20'
+            ? 'ring-2 ring-[#e5a93c] bg-[#e5a93c]/18 hover:bg-[#e5a93c]/28 scale-[1.03] cursor-pointer z-20'
             : canAttach
-              ? 'meld-attach-glow bg-[#81b64c]/25 hover:bg-[#81b64c]/35 scale-[1.03] cursor-pointer z-20'
+              ? 'ring-2 ring-[#81b64c] bg-[#81b64c]/18 hover:bg-[#81b64c]/28 scale-[1.03] cursor-pointer z-20'
               : isFilteringTargets
                 ? 'bg-black/15 opacity-45'
                 : 'bg-black/15',

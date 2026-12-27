@@ -54,7 +54,7 @@ function handleManualJoin(): void {
 </script>
 
 <template>
-  <div class="w-full max-w-[860px] mx-auto bg-[#262421] border border-[#3d3a36] rounded-2xl shadow-2xl overflow-hidden grid grid-cols-1 md:grid-cols-[1.08fr_1fr]">
+  <div class="w-full max-w-[860px] mx-auto bg-[#23211e] border border-[#383530] rounded-xl shadow-lg overflow-hidden grid grid-cols-1 md:grid-cols-[1.08fr_1fr]">
     <div class="p-5 sm:p-7">
       <div class="text-center mb-5">
         <img
@@ -62,7 +62,7 @@ function handleManualJoin(): void {
           :alt="t.lobby.mascotAlt"
           class="w-44 sm:w-52 h-auto mx-auto mb-2 object-contain select-none"
         />
-        <h1 class="text-xl sm:text-2xl font-extrabold text-white tracking-tight leading-tight">
+        <h1 class="font-display text-2xl sm:text-[26px] font-bold text-white tracking-tight leading-tight">
           {{ inviteRoomCode ? t.lobby.invitedTitle : t.lobby.homeTitle }}
         </h1>
         <p class="text-xs sm:text-sm text-white/60 mt-1">
@@ -155,7 +155,7 @@ function handleManualJoin(): void {
       </div>
     </div>
 
-    <div class="bg-[#201e1c] border-t md:border-t-0 md:border-l border-[#36332f] p-5 sm:p-7 flex flex-col justify-between">
+    <div class="bg-[#1c1a18] border-t md:border-t-0 md:border-l border-[#33302c] p-5 sm:p-7 flex flex-col justify-between">
       <HowToPlayPanel @open-rules="emit('openRules')" />
     </div>
   </div>

@@ -288,6 +288,53 @@ const IT_MESSAGES = {
     bugBody: (context: string) =>
       `Ciao Andrea,\n\nho trovato un problema su opentabletops.com:\n- Cosa stavo facendo:\n- Cosa è successo:\n\n---\nContesto tecnico: ${context}\n`,
   },
+  legal: {
+    privacyLink: 'Privacy',
+    termsLink: 'Termini',
+    privacyTab: 'Privacy & Cookie',
+    termsTab: 'Termini e Condizioni',
+    updatedAt: 'Ultimo aggiornamento: Dicembre 2026',
+    privacySections: [
+      {
+        heading: '1. Titolare del trattamento',
+        body: 'Andrea Maffiotto — contatto privacy e segnalazioni: info@amaffiotto.dev.',
+      },
+      {
+        heading: '2. Nessun cookie di tracciamento o banner',
+        body: 'opentabletops.com non utilizza cookie di profilazione, analytics di terze parti o pubblicità. Per questo, secondo le Linee guida del Garante Privacy italiano (10 giugno 2021), non è necessario alcun banner di consenso ai cookie.',
+      },
+      {
+        heading: '3. Archiviazione locale tecnica (localStorage / sessionStorage)',
+        body: 'Salviamo esclusivamente nel tuo browser: nome visualizzato, avatar scelto, lingua (IT/EN), stato muto audio e dati temporanei della stanza (scadenza 2 ore) per consentire la riconnessione in caso di refresh o cambio app su mobile.',
+      },
+      {
+        heading: '4. Dati tecnici di rete, font e chat P2P',
+        body: 'I font sono ospitati localmente sul sito (nessuna chiamata a Google Fonts). Per collegare i giocatori transitano temporaneamente gli indirizzi IP su infrastruttura AWS (CloudFront, API Gateway WebSocket, Lambda, DynamoDB in eu-central-1 con TTL 2 ore e log tecnici CloudWatch per 7 giorni) e sui server STUN pubblici (Google/Cloudflare) necessari a stabilire la connessione WebRTC P2P. I messaggi di chat restano effimeri in memoria durante la partita e non vengono salvati su alcun database.',
+      },
+      {
+        heading: '5. Diritti GDPR (Artt. 15–22)',
+        body: 'Puoi richiedere informazioni, rettifica o cancellazione di eventuali dati di contatto inviando un’email a info@amaffiotto.dev. Non creiamo account né profili utente.',
+      },
+    ],
+    termsSections: [
+      {
+        heading: '1. Servizio gratuito e ricreativo',
+        body: 'opentabletops.com è un progetto gratuito e open source per giocare a carte classiche tra amici. Non prevede denaro reale, scommesse, acquisti né premi e non costituisce gioco d’azzardo.',
+      },
+      {
+        heading: '2. Stanze private e condotta in chat',
+        body: 'Le stanze sono accessibili solo tramite link d’invito. È vietato inviare contenuti illegali, offensivi o molestie in chat. Per segnalare abusi o problemi tecnici scrivi a info@amaffiotto.dev.',
+      },
+      {
+        heading: '3. Disponibilità e assenza di garanzie',
+        body: 'Il servizio è fornito “così com’è” senza garanzie di continuità assoluta; eventuali aggiornamenti o interruzioni possono avvenire senza preavviso.',
+      },
+      {
+        heading: '4. Licenze e crediti',
+        body: 'Il codice sorgente è rilasciato sotto licenza GNU AGPL-3.0. Mascotte granchio realizzata da Nina (@Ninazza). Mazzo di carte vettoriali francesi basato su SVG-cards di David Bellot e Huub de Beer (licenza LGPL-2.1).',
+      },
+    ],
+  },
 };
 
 type Messages = typeof IT_MESSAGES;
@@ -525,6 +572,53 @@ const EN_MESSAGES: Messages = {
     bugSubject: '[Bug] opentabletops.com',
     bugBody: (context: string) =>
       `Hi Andrea,\n\nI found an issue on opentabletops.com:\n- What I was doing:\n- What happened:\n\n---\nTechnical context: ${context}\n`,
+  },
+  legal: {
+    privacyLink: 'Privacy',
+    termsLink: 'Terms',
+    privacyTab: 'Privacy & Cookies',
+    termsTab: 'Terms of Service',
+    updatedAt: 'Last updated: December 2026',
+    privacySections: [
+      {
+        heading: '1. Data controller',
+        body: 'Andrea Maffiotto — privacy and contact email: info@amaffiotto.dev.',
+      },
+      {
+        heading: '2. No tracking cookies or consent banner',
+        body: 'opentabletops.com uses zero profiling cookies, third-party analytics, or advertising trackers. Under EU GDPR and Italian Garante Privacy guidelines, no cookie consent banner is required.',
+      },
+      {
+        heading: '3. Technical local storage',
+        body: 'We store only functional preferences in your browser: nickname, chosen avatar, language (IT/EN), audio mute toggle, and temporary room state (2-hour expiry) for seamless mobile reconnection.',
+      },
+      {
+        heading: '4. Network transit, fonts, and ephemeral chat',
+        body: 'Fonts are self-hosted with no external requests to Google Fonts. IP addresses transit temporarily through AWS (CloudFront, API Gateway WebSocket, Lambda, DynamoDB in eu-central-1 with 2h TTL and 7-day CloudWatch logs) and public WebRTC STUN servers (Google/Cloudflare) to establish peer-to-peer links. Chat messages live only in browser memory during the session and are never stored on a server.',
+      },
+      {
+        heading: '5. GDPR rights (Arts. 15–22)',
+        body: 'No user accounts or profiles are created. For any privacy inquiry or request, contact info@amaffiotto.dev.',
+      },
+    ],
+    termsSections: [
+      {
+        heading: '1. Free recreational game',
+        body: 'opentabletops.com is a free, open-source platform to play classic card games with friends. No real money, wagering, purchases, or prizes are involved.',
+      },
+      {
+        heading: '2. Private rooms and chat conduct',
+        body: 'Rooms are invite-only. Illegal content, harassment, or abuse in chat are prohibited. Report issues or abuse to info@amaffiotto.dev.',
+      },
+      {
+        heading: '3. Service availability',
+        body: 'The platform is provided “as is” without warranty of uninterrupted availability.',
+      },
+      {
+        heading: '4. Licenses and credits',
+        body: 'Source code is licensed under GNU AGPL-3.0. Crab mascot artwork by Nina (@Ninazza). Vector French playing cards powered by SVG-cards by David Bellot and Huub de Beer (LGPL-2.1).',
+      },
+    ],
   },
 };
 

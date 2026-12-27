@@ -101,10 +101,10 @@ function selectPointLimit(limit: number | null): void {
 </script>
 
 <template>
-  <div class="w-full max-w-[780px] mx-auto bg-[#262421] border border-[#3d3a36] rounded-2xl overflow-hidden shadow-2xl grid grid-cols-1 md:grid-cols-[1.15fr_1fr]">
+  <div class="w-full max-w-[780px] mx-auto bg-[#23211e] border border-[#383530] rounded-xl overflow-hidden shadow-lg grid grid-cols-1 md:grid-cols-[1.15fr_1fr]">
     <section class="p-6 border-b md:border-b-0 md:border-r border-[#3a3733] flex flex-col gap-4">
       <div class="flex items-center justify-between">
-        <h2 class="text-lg font-extrabold text-white tracking-tight">
+        <h2 class="font-display text-lg font-bold text-white tracking-tight">
           {{ t.waiting.players(players.length, MAX_SLOTS) }}
         </h2>
         <button
