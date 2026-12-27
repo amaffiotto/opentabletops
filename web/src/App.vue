@@ -839,7 +839,7 @@ function handleRematchVote(status: 'accepted' | 'declined' | 'cancel'): void {
           />
         </div>
 
-        <div class="felt-board relative rounded-xl px-3 py-2.5 sm:px-6 sm:py-4 flex-1 min-h-0 flex flex-col justify-between gap-2 overflow-hidden">
+        <div class="felt-board relative rounded-xl flex-1 min-h-0 flex flex-col overflow-hidden">
           <TurnBannerOverlay
             :visible="turnBannerVisible"
             :title="t.game.yourTurnBanner"
@@ -869,21 +869,22 @@ function handleRematchVote(status: 'accepted' | 'declined' | 'cancel'): void {
             :melds="state.view.table_melds"
             :can-interact="canPlay && state.view.my_has_opened"
             :selected-card="singleSelectedCard"
+            :focus-center="canDrawDeck"
             @attach-to-meld="handleAttachCard"
             @replace-joker="handleReplaceJoker"
-          />
-
-          <DeckAndDiscard
-            :deck-count="state.view.deck_count"
-            :discard-top="state.view.discard_top"
-            :discard-count="state.view.discard_count"
-            :can-draw-deck="canDrawDeck"
-            :can-draw-discard="canDrawDiscard"
-            @draw-deck="dispatchAction({ type: 'draw_from_deck' })"
-            @draw-discard="dispatchAction({ type: 'draw_from_discard' })"
-            @reject-deck="handleDeckRejection"
-            @reject-discard="handleDiscardRejection"
-          />
+          >
+            <DeckAndDiscard
+              :deck-count="state.view.deck_count"
+              :discard-top="state.view.discard_top"
+              :discard-count="state.view.discard_count"
+              :can-draw-deck="canDrawDeck"
+              :can-draw-discard="canDrawDiscard"
+              @draw-deck="dispatchAction({ type: 'draw_from_deck' })"
+              @draw-discard="dispatchAction({ type: 'draw_from_discard' })"
+              @reject-deck="handleDeckRejection"
+              @reject-discard="handleDiscardRejection"
+            />
+          </TableMelds>
 
           <DrawnCardOverlay :card="animCard" :stage="animStage" />
         </div>
