@@ -6,6 +6,8 @@
   </picture>
 </p>
 
+*Artwork made by my loving girlfriend Nina <3 [@Ninazza](https://github.com/Ninazza)
+
 # opentabletops.com
 
 A minimalist, Chess.com-inspired web platform for playing classic card games with friends — live at **[https://opentabletops.com](https://opentabletops.com)**, starting with **Scala 40**, with **Poker** and **Scopa** planned next.

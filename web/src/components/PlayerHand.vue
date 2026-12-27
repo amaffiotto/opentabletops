@@ -30,6 +30,7 @@ const emit = defineEmits<{
 
 const { locale, t } = useI18n();
 const customOrder = ref<number[]>([]);
+const activeSort = ref<HandSortMode | null>('suit');
 const draggingId = ref<number | null>(null);
 const dragOverId = ref<number | null>(null);
 const scrollContainer = ref<HTMLElement | null>(null);
@@ -40,6 +41,7 @@ watch(
   () => props.roundNumber,
   () => {
     customOrder.value = sortHand(props.hand, 'suit').map((card) => card.id);
+    activeSort.value = 'suit';
   },
 );
 
@@ -164,6 +166,7 @@ function syncCustomOrder(nextHand: Card[]): void {
 
   if (retained.length === 0) {
     customOrder.value = sortHand(nextHand, 'suit').map((card) => card.id);
+    activeSort.value = 'suit';
     return;
   }
   customOrder.value = [...retained, ...added];
@@ -181,6 +184,7 @@ async function scrollToHandEnd(): Promise<void> {
 /** Reorders the manual hand sequence by suit or rank on demand. */
 function applySort(mode: HandSortMode): void {
   customOrder.value = sortHand(props.hand, mode).map((card) => card.id);
+  activeSort.value = mode;
 }
 
 /** Moves the single selected card one slot left or right for effortless mobile reordering. */
@@ -211,6 +215,7 @@ function moveCardBeforeOrAfter(sourceId: number, targetId: number, insertAfter: 
   }
   nextOrder.splice(insertAfter ? targetIndex + 1 : targetIndex, 0, sourceId);
   customOrder.value = nextOrder;
+  activeSort.value = null;
 }
 
 /** Begins desktop drag-and-drop reordering for a card in hand. */
@@ -379,16 +384,31 @@ function handleCardClick(card: Card): void {
 
     <div class="flex items-center justify-between gap-1.5 overflow-x-auto no-scrollbar py-0.5">
       <div class="flex items-center gap-1 shrink-0">
+        <span class="text-[11px] sm:text-xs font-semibold text-white/55 mr-0.5 whitespace-nowrap select-none">
+          {{ t.game.sortBy }}
+        </span>
         <button
           type="button"
-          class="btn-secondary px-2 py-1.5 rounded-md text-[11px] sm:text-xs font-semibold cursor-pointer whitespace-nowrap"
+          :title="t.game.sortSuitAria"
+          :aria-label="t.game.sortSuitAria"
+          :aria-pressed="activeSort === 'suit'"
+          :class="[
+            'btn-secondary px-2 py-1.5 rounded-md text-[11px] sm:text-xs font-semibold cursor-pointer whitespace-nowrap',
+            activeSort === 'suit' ? 'ring-1 ring-[#81b64c]/75 text-white' : 'text-white/80',
+          ]"
           @click="applySort('suit')"
         >
           {{ t.game.sortSuit }}
         </button>
         <button
           type="button"
-          class="btn-secondary px-2 py-1.5 rounded-md text-[11px] sm:text-xs font-semibold cursor-pointer whitespace-nowrap"
+          :title="t.game.sortRankAria"
+          :aria-label="t.game.sortRankAria"
+          :aria-pressed="activeSort === 'rank'"
+          :class="[
+            'btn-secondary px-2 py-1.5 rounded-md text-[11px] sm:text-xs font-semibold cursor-pointer whitespace-nowrap',
+            activeSort === 'rank' ? 'ring-1 ring-[#81b64c]/75 text-white' : 'text-white/80',
+          ]"
           @click="applySort('rank')"
         >
           {{ t.game.sortRank }}
