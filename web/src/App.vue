@@ -886,21 +886,6 @@ function handleRematchVote(status: 'accepted' | 'declined' | 'cancel'): void {
           />
 
           <DrawnCardOverlay :card="animCard" :stage="animStage" />
-
-          <RoundOverOverlay
-            v-if="state.view.phase === 'game_over'"
-            :players="state.view.players"
-            :winner-id="state.view.winner_id"
-            :match-winner-id="state.view.match_winner_id"
-            :forfeited-player-id="state.view.forfeited_player_id"
-            :scoring-enabled="state.view.scoring_enabled"
-            :point-limit="state.view.point_limit"
-            :rematch-votes="state.rematchVotes"
-            :presence-by-player-id="state.presenceByPlayerId"
-            :my-peer-id="state.myPeerId"
-            @vote-rematch="handleRematchVote"
-            @go-home="leaveTable"
-          />
         </div>
 
         <div class="shrink-0 flex flex-col gap-1">
@@ -948,6 +933,21 @@ function handleRematchVote(status: 'accepted' | 'declined' | 'cancel'): void {
       @send="sendChatMessage"
       @toggle="setChatOpen(!state.chatOpen)"
       @close="setChatOpen(false)"
+    />
+
+    <RoundOverOverlay
+      v-if="inMatch && state.view && state.view.phase === 'game_over'"
+      :players="state.view.players"
+      :winner-id="state.view.winner_id"
+      :match-winner-id="state.view.match_winner_id"
+      :forfeited-player-id="state.view.forfeited_player_id"
+      :scoring-enabled="state.view.scoring_enabled"
+      :point-limit="state.view.point_limit"
+      :rematch-votes="state.rematchVotes"
+      :presence-by-player-id="state.presenceByPlayerId"
+      :my-peer-id="state.myPeerId"
+      @vote-rematch="handleRematchVote"
+      @go-home="leaveTable"
     />
 
     <LeaveConfirmModal

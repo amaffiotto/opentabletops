@@ -38,7 +38,7 @@ const MAX_CHAT_MESSAGES = 60;
 const CHAT_RATE_LIMIT_MS = 1_000;
 const HEARTBEAT_INTERVAL_MS = 15_000;
 const STALE_PEER_MS = 40_000;
-const BOT_STEP_DELAY_MS = 650;
+const BOT_STEP_DELAY_MS = 1150;
 const BOT_NAMES = ['Bot Sofia', 'Bot Marco', 'Bot Luca', 'Bot Elena'] as const;
 
 export type AppMode = 'idle' | 'online-lobby' | 'online-game';

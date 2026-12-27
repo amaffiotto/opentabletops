@@ -102,9 +102,9 @@ function presenceDotClass(playerId: string): string {
 </script>
 
 <template>
-  <div class="absolute inset-0 z-40 bg-black/60 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-4 rounded-xl">
-    <div class="w-full max-w-sm bg-[#23211e] border border-[#383530] rounded-xl p-5 sm:p-6 shadow-xl">
-      <div class="text-center mb-4">
+  <div class="fixed inset-0 z-50 bg-black/65 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+    <div class="my-auto w-full max-w-sm max-h-[calc(100dvh-1.5rem)] overflow-y-auto bg-[#23211e] border border-[#383530] rounded-xl p-4 sm:p-5 shadow-2xl">
+      <div class="text-center mb-3">
         <h2 class="font-display text-xl sm:text-2xl font-bold text-white tracking-tight">
           {{ headline }}
         </h2>
@@ -113,7 +113,7 @@ function presenceDotClass(playerId: string): string {
         </p>
       </div>
 
-      <ul class="space-y-2 mb-4">
+      <ul class="space-y-1.5 mb-3">
         <li
           v-for="player in sortedPlayers"
           :key="player.id"

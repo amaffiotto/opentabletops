@@ -200,6 +200,8 @@ const IT_MESSAGES = {
     empty: 'Vuoto',
     attachHint: 'Tocca una serie illuminata di verde per accodare la carta.',
     swapJokerHint: 'Tocca il badge dorato per raccogliere il Jolly.',
+    scrollMeldsLeft: 'Scorri le serie a sinistra',
+    scrollMeldsRight: 'Scorri le serie a destra',
     attachBadge: '+ Accoda qui',
     swapJokerBadge: '⇄ Prendi Jolly',
     mustUseJokerBanner:
@@ -590,6 +592,8 @@ const EN_MESSAGES: Messages = {
     empty: 'Empty',
     attachHint: 'Tap a green-glowing meld to attach your card.',
     swapJokerHint: 'Tap the gold badge to recover the Joker.',
+    scrollMeldsLeft: 'Scroll melds left',
+    scrollMeldsRight: 'Scroll melds right',
     attachBadge: '+ Attach here',
     swapJokerBadge: '⇄ Swap Joker',
     mustUseJokerBanner:

@@ -13,7 +13,9 @@ export type UiIconName =
   | 'book'
   | 'users'
   | 'check'
-  | 'x';
+  | 'x'
+  | 'chevron-left'
+  | 'chevron-right';
 
 withDefaults(
   defineProps<{
@@ -108,6 +110,12 @@ withDefaults(
     <template v-else-if="name === 'x'">
       <path d="M18 6L6 18" />
       <path d="M6 6l12 12" />
+    </template>
+    <template v-else-if="name === 'chevron-left'">
+      <path d="M15 18l-6-6 6-6" />
+    </template>
+    <template v-else-if="name === 'chevron-right'">
+      <path d="M9 18l6-6-6-6" />
     </template>
   </svg>
 </template>
