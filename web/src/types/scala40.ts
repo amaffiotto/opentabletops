@@ -36,6 +36,11 @@ export interface Meld {
 
 export type TurnPhase = 'draw' | 'play' | 'game_over';
 
+export interface MatchSettings {
+  scoring_enabled: boolean;
+  point_limit: number | null;
+}
+
 export interface PlayerInfo {
   id: string;
   name: string;
@@ -51,6 +56,9 @@ export interface PublicPlayerState {
   wins: number;
   losses: number;
   streak: number;
+  total_points: number;
+  last_round_points: number;
+  eliminated: boolean;
 }
 
 export interface PlayerView {
@@ -59,6 +67,9 @@ export interface PlayerView {
   current_turn_player_id: string;
   winner_id: string | null;
   forfeited_player_id: string | null;
+  scoring_enabled: boolean;
+  point_limit: number | null;
+  match_winner_id: string | null;
   deck_count: number;
   discard_top: Card | null;
   discard_count: number;

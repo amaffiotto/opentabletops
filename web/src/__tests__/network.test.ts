@@ -386,4 +386,52 @@ describe('P2PRoomClient signaling, ICE buffering, and transport fallback', () =>
 
     client.disconnect();
   });
+
+  it('preserves open P2P DataChannel on signaling peer_disconnected and notifies on open', async () => {
+    const opened: string[] = [];
+    const disconnected: string[] = [];
+    const client = new P2PRoomClient({
+      onRoomCreated: () => undefined,
+      onRoomJoined: () => undefined,
+      onPeerJoined: () => undefined,
+      onPeerTransportChange: () => undefined,
+      onPeerChannelOpen: (peerId) => opened.push(peerId),
+      onPeerDisconnected: (peerId) => disconnected.push(peerId),
+      onWireMessage: () => undefined,
+      onError: () => undefined,
+    });
+
+    await client.hostRoom('wss://example.test/prod', 'host-1');
+    const ws = MockWebSocket.instances[0] as MockWebSocket;
+    ws.receiveJson({
+      type: 'peer_joined',
+      room_code: 'K7P2',
+      peer_id: 'guest-1',
+      peer_connection_id: 'c-guest-1',
+      name: 'Nina',
+      avatar: 'avatar-2',
+    });
+    await new Promise((r) => setTimeout(r, 0));
+
+    const pc = MockRTCPeerConnection.instances[0] as MockRTCPeerConnection;
+    const channel = pc.createdChannels[0] as MockDataChannel;
+    channel.open();
+    expect(opened).toEqual(['guest-1']);
+
+    // WS disconnect while DataChannel is open must keep peer active.
+    ws.receiveJson({
+      type: 'peer_disconnected',
+      peer_id: 'guest-1',
+      connection_id: 'c-guest-1',
+    });
+    expect(disconnected).toEqual([]);
+    expect(client.hasActivePeer('guest-1')).toBe(true);
+
+    // Once the DataChannel also closes with no signaling ID, disconnect fires.
+    channel.close();
+    expect(disconnected).toEqual(['guest-1']);
+    expect(client.hasActivePeer('guest-1')).toBe(false);
+
+    client.disconnect();
+  });
 });

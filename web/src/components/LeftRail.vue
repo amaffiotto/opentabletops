@@ -7,12 +7,15 @@ const props = defineProps<{
   roomCode: string | null;
   hasDirectP2p: boolean;
   soundMuted: boolean;
+  chatOpen: boolean;
+  unreadChatCount: number;
 }>();
 
 const emit = defineEmits<{
   requestHome: [];
   openRules: [];
   toggleMute: [];
+  toggleChat: [];
 }>();
 
 const { locale, t, toggleLocale } = useI18n();
@@ -42,16 +45,16 @@ async function copyRoomLink(): Promise<void> {
     <div class="flex lg:flex-col items-center lg:items-stretch gap-2 lg:gap-5 min-w-0">
       <button
         type="button"
-        class="flex items-center gap-2 px-1 py-1 rounded text-left hover:bg-white/5 cursor-pointer shrink-0"
+        class="flex lg:flex-col items-center justify-center gap-1.5 lg:gap-1 px-1 py-1 rounded text-left lg:text-center hover:bg-white/5 cursor-pointer shrink-0"
         @click="emit('requestHome')"
       >
         <img
           src="/logo-crab-icon.png"
           alt=""
-          class="w-8 h-6 lg:w-9 lg:h-7 object-contain shrink-0 select-none"
+          class="w-7 h-5 lg:w-11 lg:h-8 object-contain shrink-0 select-none"
         />
-        <span class="font-extrabold text-sm lg:text-[15px] tracking-tight text-white leading-tight truncate">
-          opentabletops.com
+        <span class="font-extrabold text-xs sm:text-sm lg:text-[13px] tracking-tight text-white leading-tight whitespace-nowrap">
+          OpenTableTops
         </span>
       </button>
 
@@ -99,6 +102,42 @@ async function copyRoomLink(): Promise<void> {
         @click="copyRoomLink"
       >
         {{ copied ? t.rail.copied : roomCode }}
+      </button>
+
+      <button
+        v-if="inRoomOrGame"
+        type="button"
+        :title="t.rail.chat"
+        :aria-label="t.rail.chat"
+        :aria-pressed="chatOpen"
+        :class="[
+          'relative px-2 lg:px-2.5 py-1.5 rounded-md text-xs lg:text-sm font-medium flex items-center gap-2 cursor-pointer transition-colors',
+          chatOpen
+            ? 'bg-[#302e2b] text-white'
+            : 'text-white/75 hover:text-white hover:bg-white/5',
+        ]"
+        @click="emit('toggleChat')"
+      >
+        <svg
+          width="15"
+          height="15"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+        </svg>
+        <span class="hidden lg:inline">{{ t.rail.chat }}</span>
+        <span
+          v-if="unreadChatCount > 0 && !chatOpen"
+          class="ml-auto min-w-[16px] h-4 px-1 rounded-full bg-[#81b64c] text-[#11200a] text-[10px] font-extrabold leading-4 text-center tabular-nums"
+        >
+          {{ unreadChatCount > 9 ? '9+' : unreadChatCount }}
+        </span>
       </button>
 
       <button

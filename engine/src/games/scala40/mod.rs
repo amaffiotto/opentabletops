@@ -6,7 +6,7 @@ pub mod game;
 pub mod meld;
 pub mod view;
 
-pub use action::{GameAction, TurnPhase};
+pub use action::{GameAction, MatchSettings, TurnPhase};
 pub use error::Scala40Error;
 pub use game::Scala40Game;
 pub use meld::{Meld, MeldKind, ValidatedMeld};

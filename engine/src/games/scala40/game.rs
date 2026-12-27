@@ -7,10 +7,11 @@ use rand::SeedableRng;
 
 use crate::core::{Card, Deck, PlayerId, PlayerInfo};
 
-use super::action::{GameAction, TurnPhase};
+use super::action::{GameAction, MatchSettings, TurnPhase};
 use super::error::Scala40Error;
 use super::meld::{try_attach_card, try_replace_joker, validate_meld, Meld};
 use super::view::{PlayerView, PublicPlayerState};
+use crate::core::{CardKind, Rank};
 
 const MIN_PLAYERS: usize = 2;
 const MAX_PLAYERS: usize = 6;
@@ -31,6 +32,9 @@ struct PlayerState {
     wins: u32,
     losses: u32,
     streak: i32,
+    total_points: u32,
+    last_round_points: u32,
+    eliminated: bool,
 }
 
 /// Complete authoritative state for an ongoing Scala 40 match.
@@ -44,6 +48,8 @@ pub struct Scala40Game {
     phase: TurnPhase,
     winner_id: Option<PlayerId>,
     forfeited_player_id: Option<PlayerId>,
+    match_winner_id: Option<PlayerId>,
+    settings: MatchSettings,
     must_use_joker_id: Option<u16>,
     round_number: u32,
     next_meld_id: u32,
@@ -52,8 +58,17 @@ pub struct Scala40Game {
 }
 
 impl Scala40Game {
-    /// Creates a new Scala 40 match and deals the first round deterministically from `seed`.
+    /// Creates a new Scala 40 match with default settings from `seed`.
     pub fn new(players: Vec<PlayerInfo>, seed: u64) -> Result<Self, Scala40Error> {
+        Self::new_with_settings(players, seed, MatchSettings::default())
+    }
+
+    /// Creates a new Scala 40 match with explicit `MatchSettings` and deterministic `seed`.
+    pub fn new_with_settings(
+        players: Vec<PlayerInfo>,
+        seed: u64,
+        settings: MatchSettings,
+    ) -> Result<Self, Scala40Error> {
         validate_players(&players)?;
 
         let player_states = players
@@ -68,6 +83,9 @@ impl Scala40Game {
                 wins: 0,
                 losses: 0,
                 streak: 0,
+                total_points: 0,
+                last_round_points: 0,
+                eliminated: false,
             })
             .collect();
 
@@ -80,6 +98,8 @@ impl Scala40Game {
             phase: TurnPhase::Draw,
             winner_id: None,
             forfeited_player_id: None,
+            match_winner_id: None,
+            settings,
             must_use_joker_id: None,
             round_number: 1,
             next_meld_id: 1,
@@ -151,6 +171,9 @@ impl Scala40Game {
                 wins: p.wins,
                 losses: p.losses,
                 streak: p.streak,
+                total_points: p.total_points,
+                last_round_points: p.last_round_points,
+                eliminated: p.eliminated,
             })
             .collect();
 
@@ -160,6 +183,9 @@ impl Scala40Game {
             current_turn_player_id,
             winner_id: self.winner_id.clone(),
             forfeited_player_id: self.forfeited_player_id.clone(),
+            scoring_enabled: self.settings.scoring_enabled,
+            point_limit: self.settings.point_limit,
+            match_winner_id: self.match_winner_id.clone(),
             deck_count: self.deck.len(),
             discard_top: self.discard_pile.last().copied(),
             discard_count: self.discard_pile.len(),
@@ -188,6 +214,10 @@ impl Scala40Game {
             player.hand.clear();
             player.has_opened = false;
             player.forfeited = false;
+            player.last_round_points = 0;
+            if player.eliminated {
+                continue;
+            }
             for _ in 0..INITIAL_HAND_SIZE {
                 let card = self.deck.draw().ok_or(Scala40Error::DeckEmpty)?;
                 player.hand.push(card);
@@ -214,7 +244,7 @@ impl Scala40Game {
         Ok(())
     }
 
-    /// Starts a fresh round after a game has ended.
+    /// Starts a fresh round after a game has ended, resetting series points if a match ended.
     fn handle_start_new_round(&mut self, player_id: &str) -> Result<(), Scala40Error> {
         if !self.players.iter().any(|p| p.id == player_id) {
             return Err(Scala40Error::UnknownPlayer(player_id.to_string()));
@@ -223,8 +253,22 @@ impl Scala40Game {
             return Err(Scala40Error::GameNotFinished);
         }
 
+        if self.match_winner_id.is_some() {
+            for player in &mut self.players {
+                player.total_points = 0;
+                player.last_round_points = 0;
+                player.eliminated = false;
+            }
+            self.match_winner_id = None;
+        }
+
         self.round_number += 1;
-        self.turn_index = usize::try_from(self.round_number - 1).unwrap_or(0) % self.players.len();
+        let preferred = usize::try_from(self.round_number - 1).unwrap_or(0) % self.players.len();
+        self.turn_index = if self.players[preferred].eliminated {
+            self.next_active_player_index(preferred)
+        } else {
+            preferred
+        };
         self.deal_round()
     }
 
@@ -407,11 +451,19 @@ impl Scala40Game {
             .position(|p| p.id == player_id)
             .ok_or_else(|| Scala40Error::UnknownPlayer(player_id.to_string()))?;
 
-        if self.phase == TurnPhase::GameOver || self.players[forfeiter_idx].forfeited {
+        if self.phase == TurnPhase::GameOver
+            || self.players[forfeiter_idx].forfeited
+            || self.players[forfeiter_idx].eliminated
+        {
             return Err(Scala40Error::InvalidPhase);
         }
 
         let returned_cards = std::mem::take(&mut self.players[forfeiter_idx].hand);
+        let forfeit_penalty = if self.settings.scoring_enabled {
+            hand_penalty_points(&returned_cards)
+        } else {
+            0
+        };
         self.deck.push_all(returned_cards);
         self.deck.shuffle(&mut self.rng);
 
@@ -419,6 +471,10 @@ impl Scala40Game {
         forfeiter.forfeited = true;
         forfeiter.losses += 1;
         forfeiter.streak = next_loss_streak(forfeiter.streak);
+        if self.settings.scoring_enabled {
+            forfeiter.last_round_points = forfeit_penalty;
+            forfeiter.total_points = forfeiter.total_points.saturating_add(forfeit_penalty);
+        }
         let forfeiter_name = forfeiter.name.clone();
 
         if self.turn_index == forfeiter_idx {
@@ -430,7 +486,7 @@ impl Scala40Game {
             .players
             .iter()
             .enumerate()
-            .filter_map(|(idx, p)| (!p.forfeited).then_some(idx))
+            .filter_map(|(idx, p)| (!p.forfeited && !p.eliminated).then_some(idx))
             .collect();
 
         if active_indices.len() == 1 {
@@ -451,30 +507,81 @@ impl Scala40Game {
         Ok(())
     }
 
-    /// Sets `winner_idx` as round winner and updates win/loss/streak counters for non-forfeited players.
+    /// Sets `winner_idx` as round winner, applies optional scoring/elimination, and updates streaks.
     fn record_round_winner(&mut self, winner_idx: usize) {
         let winner_id = self.players[winner_idx].id.clone();
         for (idx, player) in self.players.iter_mut().enumerate() {
             if idx == winner_idx {
                 player.wins += 1;
                 player.streak = next_win_streak(player.streak);
+                if self.settings.scoring_enabled {
+                    player.last_round_points = 0;
+                }
+                continue;
+            }
+            if player.eliminated {
                 continue;
             }
             if !player.forfeited {
                 player.losses += 1;
                 player.streak = next_loss_streak(player.streak);
+                if self.settings.scoring_enabled {
+                    let penalty = hand_penalty_points(&player.hand);
+                    player.last_round_points = penalty;
+                    player.total_points = player.total_points.saturating_add(penalty);
+                }
             }
         }
+        self.apply_point_limit_eliminations(winner_idx);
         self.winner_id = Some(winner_id);
         self.phase = TurnPhase::GameOver;
     }
 
-    /// Returns the next player index after `from_idx` who has not forfeited the current hand.
+    /// Marks players exceeding the optional point limit as eliminated and sets `match_winner_id`.
+    fn apply_point_limit_eliminations(&mut self, winner_idx: usize) {
+        let Some(limit) = self
+            .settings
+            .point_limit
+            .filter(|_| self.settings.scoring_enabled)
+        else {
+            return;
+        };
+
+        for player in &mut self.players {
+            if !player.eliminated && player.total_points >= limit {
+                player.eliminated = true;
+            }
+        }
+
+        let remaining: Vec<usize> = self
+            .players
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, p)| (!p.eliminated).then_some(idx))
+            .collect();
+
+        if remaining.len() == 1 {
+            self.match_winner_id = Some(self.players[remaining[0]].id.clone());
+            return;
+        }
+        if remaining.is_empty() {
+            let best_idx = self
+                .players
+                .iter()
+                .enumerate()
+                .min_by_key(|(idx, p)| (p.total_points, usize::from(*idx != winner_idx)))
+                .map(|(idx, _)| idx)
+                .unwrap_or(winner_idx);
+            self.match_winner_id = Some(self.players[best_idx].id.clone());
+        }
+    }
+
+    /// Returns the next player index after `from_idx` who is neither forfeited nor eliminated.
     fn next_active_player_index(&self, from_idx: usize) -> usize {
         let total = self.players.len();
         for step in 1..=total {
             let candidate = (from_idx + step) % total;
-            if !self.players[candidate].forfeited {
+            if !self.players[candidate].forfeited && !self.players[candidate].eliminated {
                 return candidate;
             }
         }
@@ -637,6 +744,23 @@ fn next_loss_streak(current: i32) -> i32 {
     }
 }
 
+/// Returns the Scala 40 end-of-round penalty value for a single card left in hand.
+fn card_penalty_points(card: Card) -> u32 {
+    match card.kind {
+        CardKind::Joker => 25,
+        CardKind::Standard { rank, .. } => match rank {
+            Rank::Ace => 11,
+            Rank::Jack | Rank::Queen | Rank::King => 10,
+            other => u32::from(other.low_value()),
+        },
+    }
+}
+
+/// Sums the penalty points of all cards remaining in a player's hand.
+fn hand_penalty_points(hand: &[Card]) -> u32 {
+    hand.iter().copied().map(card_penalty_points).sum()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -777,5 +901,115 @@ mod tests {
         assert_eq!(view.discard_top.map(|c| c.id), Some(32));
         assert_eq!(view.deck_count, 1);
         assert_eq!(view.my_hand.len(), 2);
+    }
+
+    #[test]
+    fn scoring_disabled_leaves_points_at_zero_after_round_end() {
+        let mut game = controlled_game(
+            vec![Card::standard(1, Suit::Hearts, Rank::Two)],
+            vec![
+                Card::joker(99),
+                Card::standard(2, Suit::Spades, Rank::Ace),
+                Card::standard(3, Suit::Clubs, Rank::King),
+            ],
+        );
+        game.apply_action("p1", GameAction::Discard { card_id: 1 })
+            .expect("p1 wins");
+
+        let view = game.view_for("p1").expect("view");
+        assert!(!view.scoring_enabled);
+        assert_eq!(view.players[0].total_points, 0);
+        assert_eq!(view.players[1].total_points, 0);
+        assert_eq!(view.players[1].last_round_points, 0);
+        assert!(view.match_winner_id.is_none());
+    }
+
+    #[test]
+    fn scoring_enabled_counts_penalties_triggers_limit_and_resets_series() {
+        let mut game = Scala40Game::new_with_settings(
+            vec![
+                PlayerInfo {
+                    id: "p1".to_string(),
+                    name: "Marco".to_string(),
+                    avatar: "avatar-1".to_string(),
+                },
+                PlayerInfo {
+                    id: "p2".to_string(),
+                    name: "Giulia".to_string(),
+                    avatar: "avatar-2".to_string(),
+                },
+            ],
+            9,
+            MatchSettings {
+                scoring_enabled: true,
+                point_limit: Some(50),
+            },
+        )
+        .expect("valid scoring game");
+
+        game.players[0].hand = vec![Card::standard(1, Suit::Hearts, Rank::Three)];
+        game.players[1].hand = vec![
+            Card::joker(99),
+            Card::standard(2, Suit::Spades, Rank::Ace),
+            Card::standard(3, Suit::Clubs, Rank::Queen),
+            Card::standard(4, Suit::Diamonds, Rank::Seven),
+        ];
+        game.phase = TurnPhase::Play;
+
+        game.apply_action("p1", GameAction::Discard { card_id: 1 })
+            .expect("p1 closes round");
+
+        let view = game.view_for("p1").expect("view");
+        assert!(view.scoring_enabled);
+        assert_eq!(view.point_limit, Some(50));
+        assert_eq!(view.players[0].last_round_points, 0);
+        assert_eq!(view.players[0].total_points, 0);
+        // Joker (25) + Ace (11) + Queen (10) + Seven (7) = 53 >= 50 limit.
+        assert_eq!(view.players[1].last_round_points, 53);
+        assert_eq!(view.players[1].total_points, 53);
+        assert!(view.players[1].eliminated);
+        assert_eq!(view.match_winner_id.as_deref(), Some("p1"));
+
+        game.apply_action("p1", GameAction::StartNewRound)
+            .expect("starts fresh series");
+        let next = game.view_for("p1").expect("next view");
+        assert_eq!(next.players[1].total_points, 0);
+        assert!(!next.players[1].eliminated);
+        assert!(next.match_winner_id.is_none());
+        assert_eq!(next.players[0].wins, 1);
+    }
+
+    #[test]
+    fn forfeit_applies_hand_penalty_when_scoring_enabled() {
+        let mut game = Scala40Game::new_with_settings(
+            vec![
+                PlayerInfo {
+                    id: "p1".to_string(),
+                    name: "Marco".to_string(),
+                    avatar: "avatar-1".to_string(),
+                },
+                PlayerInfo {
+                    id: "p2".to_string(),
+                    name: "Giulia".to_string(),
+                    avatar: "avatar-2".to_string(),
+                },
+            ],
+            12,
+            MatchSettings {
+                scoring_enabled: true,
+                point_limit: None,
+            },
+        )
+        .expect("valid game");
+
+        game.players[1].hand = vec![Card::joker(99), Card::standard(2, Suit::Hearts, Rank::Five)];
+        game.apply_action("p2", GameAction::Forfeit)
+            .expect("p2 forfeits");
+
+        let view = game.view_for("p1").expect("view");
+        assert_eq!(view.winner_id.as_deref(), Some("p1"));
+        assert_eq!(view.players[1].last_round_points, 30);
+        assert_eq!(view.players[1].total_points, 30);
+        assert!(view.match_winner_id.is_none());
     }
 }

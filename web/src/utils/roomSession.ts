@@ -1,8 +1,9 @@
 import type { LobbyPlayer } from '../network/protocol';
-import type { GameAction, PlayerInfo } from '../types/scala40';
+import type { GameAction, MatchSettings, PlayerInfo } from '../types/scala40';
 
 const TAB_ROOM_KEY = 'opentabletop_tab_room';
 const SHARED_ROOM_KEY = 'opentabletop_active_room';
+const ROOM_PEERS_KEY = 'opentabletop_room_peers';
 const CLAIM_CHANNEL_NAME = 'opentabletop_room_claim';
 const ROOM_SESSION_TTL_MS = 2 * 60 * 60 * 1000;
 
@@ -10,6 +11,7 @@ const ROOM_SESSION_TTL_MS = 2 * 60 * 60 * 1000;
 export interface PersistedMatchJournal {
   players: PlayerInfo[];
   seed: string;
+  settings?: MatchSettings;
   actions: Array<{ playerId: string; action: GameAction }>;
 }
 
@@ -116,6 +118,62 @@ export function loadSharedRoomSession(now: number = Date.now()): PersistedRoomSe
     return null;
   }
   return readSessionFrom(window.localStorage, SHARED_ROOM_KEY, now);
+}
+
+/** Remembers the peer ID used in a specific room so reopening an invite link reclaims the seat. */
+export function rememberPeerIdForRoom(
+  roomCode: string,
+  peerId: string,
+  now: number = Date.now(),
+): void {
+  if (typeof window === 'undefined' || !roomCode || !peerId) {
+    return;
+  }
+  const normalized = roomCode.trim().toUpperCase();
+  const map = readRoomPeersMap(now);
+  map[normalized] = { peerId, savedAt: now };
+  try {
+    window.localStorage.setItem(ROOM_PEERS_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage errors in private browsing modes.
+  }
+}
+
+/** Loads the remembered peer ID for `roomCode` if it was saved within the session TTL. */
+export function loadPeerIdForRoom(roomCode: string, now: number = Date.now()): string | null {
+  if (typeof window === 'undefined' || !roomCode) {
+    return null;
+  }
+  const normalized = roomCode.trim().toUpperCase();
+  const entry = readRoomPeersMap(now)[normalized];
+  return entry ? entry.peerId : null;
+}
+
+/** Reads and prunes expired entries from the room-to-peerId localStorage registry. */
+function readRoomPeersMap(now: number): Record<string, { peerId: string; savedAt: number }> {
+  const result: Record<string, { peerId: string; savedAt: number }> = {};
+  if (typeof window === 'undefined') {
+    return result;
+  }
+  try {
+    const raw = window.localStorage.getItem(ROOM_PEERS_KEY);
+    if (!raw) {
+      return result;
+    }
+    const parsed = JSON.parse(raw) as Record<string, { peerId?: unknown; savedAt?: unknown }>;
+    for (const [code, entry] of Object.entries(parsed)) {
+      if (
+        typeof entry?.peerId === 'string' &&
+        typeof entry?.savedAt === 'number' &&
+        now - entry.savedAt <= ROOM_SESSION_TTL_MS
+      ) {
+        result[code] = { peerId: entry.peerId, savedAt: entry.savedAt };
+      }
+    }
+  } catch {
+    return {};
+  }
+  return result;
 }
 
 /** Checks whether another open tab currently owns the same room and peer ID. */

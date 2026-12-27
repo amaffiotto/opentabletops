@@ -198,6 +198,15 @@ export function playLossSound(): void {
   playSoftTap(ctx, 0.11, 246.94, 230, 0.22, 0.034, 'sine');
 }
 
+/** Plays a subtle soft pop when a new chat message arrives from another player. */
+export function playChatSound(): void {
+  const ctx = getAudioContext();
+  if (!ctx) {
+    return;
+  }
+  playSoftTap(ctx, 0, 580, 740, 0.055, 0.028, 'sine');
+}
+
 /** Plays a short double low beep indicating a blocked or invalid action. */
 export function playErrorBeep(): void {
   const ctx = getAudioContext();

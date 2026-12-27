@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { translateErrorMessage, useI18n } from '../i18n';
-import type { LobbyPlayer } from '../network/protocol';
+import type { LobbyPlayer, PresenceStatus } from '../network/protocol';
+import type { MatchSettings } from '../types/scala40';
 import { resolveAvatarSrc } from '../utils/avatars';
 import AvatarSelector from './AvatarSelector.vue';
 
 const MAX_SLOTS = 4;
+const LIMIT_OPTIONS: Array<number | null> = [null, 101, 201];
 
 const props = defineProps<{
   roomCode: string;
@@ -13,12 +15,15 @@ const props = defineProps<{
   myPeerId: string;
   myAvatar: string;
   isHost: boolean;
+  matchSettings: MatchSettings;
+  presenceByPlayerId: Record<string, PresenceStatus>;
   errorMessage: string | null;
 }>();
 
 const emit = defineEmits<{
   startMatch: [];
   updateAvatar: [avatarId: string];
+  updateSettings: [partial: Partial<MatchSettings>];
   leaveRoom: [];
 }>();
 
@@ -70,6 +75,29 @@ function handleAvatarChange(avatarId: string): void {
   emit('updateAvatar', avatarId);
   editingAvatar.value = false;
 }
+
+/** Returns the CSS color class for a lobby player's live presence dot. */
+function presenceDotClass(playerId: string): string {
+  const status = props.presenceByPlayerId[playerId] ?? 'online';
+  if (status === 'away') {
+    return 'bg-[#e5a93c]';
+  }
+  if (status === 'offline') {
+    return 'bg-[#d65a4a]';
+  }
+  return 'bg-[#81b64c]';
+}
+
+/** Toggles whether end-of-round Scala 40 points are tracked for this match. */
+function toggleScoring(event: Event): void {
+  const checked = (event.target as HTMLInputElement).checked;
+  emit('updateSettings', { scoring_enabled: checked });
+}
+
+/** Selects the optional point elimination limit (`null`, `101`, or `201`). */
+function selectPointLimit(limit: number | null): void {
+  emit('updateSettings', { point_limit: limit });
+}
 </script>
 
 <template>
@@ -111,11 +139,19 @@ function handleAvatarChange(avatarId: string): void {
           ]"
         >
           <div class="flex items-center gap-3 min-w-0">
-            <img
-              :src="resolveAvatarSrc(player.avatar)"
-              :alt="player.name"
-              class="w-11 h-11 rounded-lg object-cover shrink-0 bg-[#1f1d1b] ring-1 ring-white/10"
-            />
+            <div class="relative shrink-0">
+              <img
+                :src="resolveAvatarSrc(player.avatar)"
+                :alt="player.name"
+                class="w-11 h-11 rounded-lg object-cover bg-[#1f1d1b] ring-1 ring-white/10"
+              />
+              <span
+                :class="[
+                  'absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full ring-2 ring-[#262421]',
+                  presenceDotClass(player.id),
+                ]"
+              />
+            </div>
             <div class="min-w-0 leading-tight">
               <p class="text-sm font-bold text-white truncate">
                 {{ player.name }}
@@ -190,6 +226,71 @@ function handleAvatarChange(avatarId: string): void {
             >
               {{ copied ? t.waiting.copied : canNativeShare ? t.waiting.copy : t.waiting.copyInvite }}
             </button>
+          </div>
+        </div>
+
+        <div class="p-3.5 rounded-xl bg-[#2c2a27] border border-[#3f3c37] space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="text-xs font-extrabold text-white tracking-tight">
+              {{ t.waiting.settingsHeading }}
+            </h3>
+            <span
+              v-if="!isHost"
+              :class="[
+                'text-[11px] font-semibold px-2 py-0.5 rounded',
+                matchSettings.scoring_enabled
+                  ? 'bg-[#81b64c]/20 text-[#a9da78]'
+                  : 'bg-[#1f1d1b] text-white/55',
+              ]"
+            >
+              {{
+                matchSettings.scoring_enabled
+                  ? t.waiting.scoringOnBadge(matchSettings.point_limit)
+                  : t.waiting.scoringOffBadge
+              }}
+            </span>
+          </div>
+
+          <label
+            v-if="isHost"
+            class="flex items-start gap-2.5 cursor-pointer select-none"
+          >
+            <input
+              type="checkbox"
+              :checked="matchSettings.scoring_enabled"
+              class="mt-0.5 w-4 h-4 accent-[#81b64c] rounded cursor-pointer shrink-0"
+              @change="toggleScoring"
+            />
+            <span class="leading-tight">
+              <span class="block text-xs font-bold text-white">{{ t.waiting.scoringToggle }}</span>
+              <span class="block text-[11px] text-white/55 mt-0.5">{{ t.waiting.scoringHelp }}</span>
+            </span>
+          </label>
+          <p v-else-if="matchSettings.scoring_enabled" class="text-[11px] text-white/55">
+            {{ t.waiting.scoringHelp }}
+          </p>
+
+          <div
+            v-if="isHost && matchSettings.scoring_enabled"
+            class="pt-2 border-t border-white/[0.06] flex items-center justify-between gap-2 flex-wrap"
+          >
+            <span class="text-[11px] font-semibold text-white/65">{{ t.waiting.limitLabel }}</span>
+            <div class="flex items-center gap-1">
+              <button
+                v-for="limit in LIMIT_OPTIONS"
+                :key="String(limit)"
+                type="button"
+                :class="[
+                  'px-2 py-1 rounded text-[11px] font-bold cursor-pointer transition-colors tabular-nums',
+                  matchSettings.point_limit === limit
+                    ? 'bg-[#81b64c] text-[#11200a]'
+                    : 'bg-[#1f1d1b] text-white/70 hover:text-white',
+                ]"
+                @click="selectPointLimit(limit)"
+              >
+                {{ limit === null ? t.waiting.limitNone : t.waiting.limitPts(limit) }}
+              </button>
+            </div>
           </div>
         </div>
 

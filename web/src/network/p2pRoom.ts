@@ -33,7 +33,9 @@ export interface RoomCallbacks {
   onRoomJoined: (roomCode: string) => void;
   onPeerJoined: (peerId: string, name: string, avatar: string, transport: PeerTransport) => void;
   onPeerTransportChange: (peerId: string, transport: PeerTransport) => void;
+  onPeerChannelOpen?: (peerId: string) => void;
   onPeerDisconnected: (peerId: string) => void;
+  onHostConnectionLost?: () => void;
   onWireMessage: (fromPeerId: string, message: WireMessage) => void;
   onError: (message: string) => void;
 }
@@ -111,6 +113,34 @@ export class P2PRoomClient {
       this.activeSession.name = name;
       this.activeSession.avatar = avatar;
     }
+  }
+
+  /** Updates the Guest peer ID after reclaiming a seated match slot on reconnect. */
+  updateGuestPeerId(peerId: string): void {
+    if (this.activeSession?.role === 'guest') {
+      this.activeSession.peerId = peerId;
+    }
+  }
+
+  /** Returns true when a peer has either a live signaling connection or an open DataChannel. */
+  hasActivePeer(peerId: string): boolean {
+    const link = this.peersById.get(peerId);
+    if (!link) {
+      return false;
+    }
+    if (link.channel?.readyState === 'open') {
+      return true;
+    }
+    return link.connectionId.length > 0;
+  }
+
+  /** Returns true when the Guest can reach the Host over P2P or an open signaling socket. */
+  isHostConnected(): boolean {
+    const link = this.peersById.get(this.hostPeerId);
+    if (link?.channel?.readyState === 'open') {
+      return true;
+    }
+    return this.signaling.isOpen() && this.hostConnectionId.length > 0;
   }
 
   /** Explicitly notifies the signaling server that the Host is closing the room. */
@@ -275,6 +305,9 @@ export class P2PRoomClient {
         if (!this.activeSession) {
           return;
         }
+        if (this.role === 'guest' && !this.hasOpenHostChannel()) {
+          this.callbacks.onHostConnectionLost?.();
+        }
         if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
           return;
         }
@@ -382,16 +415,25 @@ export class P2PRoomClient {
     await this.createAndSendOffer(link);
   }
 
-  /** Removes a peer link if its connection ID matches the disconnected socket. */
+  /** Removes a peer's signaling ID, preserving any live open WebRTC DataChannel. */
   private handlePeerDisconnected(peerId: string, connId: string): void {
     const existing = this.peersById.get(peerId);
     if (!existing || existing.connectionId !== connId) {
       return;
     }
+    this.peerIdByConnId.delete(connId);
+    existing.connectionId = '';
+    if (existing.channel?.readyState === 'open') {
+      return;
+    }
     this.closeLink(existing);
     this.peersById.delete(peerId);
-    this.peerIdByConnId.delete(connId);
     this.callbacks.onPeerDisconnected(peerId);
+  }
+
+  /** Returns true when the Guest currently has an open direct DataChannel to the Host. */
+  private hasOpenHostChannel(): boolean {
+    return this.peersById.get(this.hostPeerId)?.channel?.readyState === 'open';
   }
 
   /** Creates a tracked `PeerLink` and attaches WebRTC callbacks when available. */
@@ -424,6 +466,12 @@ export class P2PRoomClient {
     pc.onconnectionstatechange = () => {
       if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') {
         this.setTransport(link, 'relay');
+        if (pc.connectionState === 'failed' && !link.connectionId) {
+          this.dropDeadLink(link);
+        }
+      }
+      if (pc.connectionState === 'closed' && !link.connectionId) {
+        this.dropDeadLink(link);
       }
     };
 
@@ -445,9 +493,13 @@ export class P2PRoomClient {
 
     channel.onopen = () => {
       this.setTransport(link, 'p2p');
+      this.callbacks.onPeerChannelOpen?.(link.peerId);
     };
     channel.onclose = () => {
       this.setTransport(link, 'relay');
+      if (!link.connectionId) {
+        this.dropDeadLink(link);
+      }
     };
     channel.onerror = () => {
       this.setTransport(link, 'relay');
@@ -582,7 +634,25 @@ export class P2PRoomClient {
       link.channel.send(JSON.stringify(message));
       return;
     }
+    if (!link.connectionId) {
+      return;
+    }
     this.sendSignal(link.connectionId, { kind: 'wire', message });
+  }
+
+  /** Removes a peer link once both signaling and DataChannel are gone, notifying listeners. */
+  private dropDeadLink(link: PeerLink): void {
+    const current = this.peersById.get(link.peerId);
+    if (current !== link) {
+      return;
+    }
+    this.peersById.delete(link.peerId);
+    this.closeLink(link);
+    if (this.role === 'host') {
+      this.callbacks.onPeerDisconnected(link.peerId);
+    } else {
+      this.callbacks.onHostConnectionLost?.();
+    }
   }
 
   /** Sends a signaling payload targeted at a specific WebSocket connection ID. */
@@ -607,11 +677,24 @@ export class P2PRoomClient {
     this.callbacks.onPeerTransportChange(this.hostPeerId, transport);
   }
 
-  /** Closes a peer's data channel and RTCPeerConnection safely. */
+  /** Closes a peer's data channel and RTCPeerConnection safely without re-entrant callbacks. */
   private closeLink(link: PeerLink): void {
-    link.channel?.close();
-    link.pc?.close();
+    const channel = link.channel;
+    const pc = link.pc;
     link.channel = null;
     link.pc = null;
+    if (channel) {
+      channel.onopen = null;
+      channel.onclose = null;
+      channel.onerror = null;
+      channel.onmessage = null;
+      channel.close();
+    }
+    if (pc) {
+      pc.onicecandidate = null;
+      pc.onconnectionstatechange = null;
+      pc.ondatachannel = null;
+      pc.close();
+    }
   }
 }

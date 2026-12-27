@@ -2,8 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   clearPersistedRoomSession,
   isRoomClaimedByAnotherTab,
+  loadPeerIdForRoom,
   loadSharedRoomSession,
   loadTabRoomSession,
+  rememberPeerIdForRoom,
   savePersistedRoomSession,
   startRoomOwnershipResponder,
   type PersistedRoomSession,
@@ -131,5 +133,13 @@ describe('room session persistence', () => {
 
     stopResponder();
     expect(await isRoomClaimedByAnotherTab('K7P2', 'host-uuid-1', 30)).toBe(false);
+  });
+
+  it('remembers and expires peer IDs per room code so reopened invite links reclaim seats', () => {
+    const now = 1_700_000_000_000;
+    rememberPeerIdForRoom('k7p2', 'guest-seat-1', now);
+    expect(loadPeerIdForRoom('K7P2', now + 5_000)).toBe('guest-seat-1');
+    expect(loadPeerIdForRoom('ZZZZ', now + 5_000)).toBeNull();
+    expect(loadPeerIdForRoom('K7P2', now + 2 * 60 * 60 * 1000 + 1)).toBeNull();
   });
 });

@@ -3,7 +3,7 @@
 use wasm_bindgen::prelude::*;
 
 use crate::core::PlayerInfo;
-use crate::games::scala40::{GameAction, Scala40Game};
+use crate::games::scala40::{GameAction, MatchSettings, Scala40Game};
 
 /// Browser-callable wrapper around the authoritative `Scala40Game` engine.
 #[wasm_bindgen]
@@ -13,11 +13,21 @@ pub struct WasmScala40Engine {
 
 #[wasm_bindgen]
 impl WasmScala40Engine {
-    /// Creates a new Scala 40 match from a JSON array of `PlayerInfo` objects and an RNG seed.
+    /// Creates a new Scala 40 match from JSON players, an RNG seed, and optional `MatchSettings`.
     #[wasm_bindgen(constructor)]
-    pub fn new(players_json: &str, seed: u64) -> Result<WasmScala40Engine, JsValue> {
+    pub fn new(
+        players_json: &str,
+        seed: u64,
+        settings_json: Option<String>,
+    ) -> Result<WasmScala40Engine, JsValue> {
         let players: Vec<PlayerInfo> = serde_json::from_str(players_json).map_err(to_js_error)?;
-        let game = Scala40Game::new(players, seed).map_err(to_js_error)?;
+        let settings: MatchSettings = match settings_json {
+            Some(raw) if !raw.trim().is_empty() => {
+                serde_json::from_str(&raw).map_err(to_js_error)?
+            }
+            _ => MatchSettings::default(),
+        };
+        let game = Scala40Game::new_with_settings(players, seed, settings).map_err(to_js_error)?;
         Ok(Self { game })
     }
 

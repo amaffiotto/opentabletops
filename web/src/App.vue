@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import ChatPanel from './components/ChatPanel.vue';
 import DeckAndDiscard from './components/DeckAndDiscard.vue';
 import DrawnCardOverlay from './components/DrawnCardOverlay.vue';
 import LeaveConfirmModal from './components/LeaveConfirmModal.vue';
@@ -37,9 +38,13 @@ const {
   hasDirectP2p,
   createOnlineRoom,
   joinOnlineRoom,
+  updateMatchSettings,
   updateLobbyAvatar,
   startOnlineMatch,
   dispatchAction,
+  voteRematch,
+  sendChatMessage,
+  setChatOpen,
   forfeitAndStay,
   forfeitAndLeave,
   clearError,
@@ -491,15 +496,17 @@ function handleDiscard(): void {
   }
 }
 
-/** Starts a new hand while preserving session wins, losses, and streaks. */
-function handlePlayAgain(): void {
-  selectedIds.value = [];
-  stagedGroups.value = [];
-  alertMessage.value = null;
-  newlyDrawnCardId.value = null;
-  hideTurnBanner();
-  clearDrawAnimation();
-  dispatchAction({ type: 'start_new_round' });
+/** Submits a rematch vote (`accepted`, `declined`, or `cancel`) cleanly. */
+function handleRematchVote(status: 'accepted' | 'declined' | 'cancel'): void {
+  if (status === 'accepted') {
+    selectedIds.value = [];
+    stagedGroups.value = [];
+    alertMessage.value = null;
+    newlyDrawnCardId.value = null;
+    hideTurnBanner();
+    clearDrawAnimation();
+  }
+  voteRematch(status);
 }
 </script>
 
@@ -515,9 +522,12 @@ function handlePlayAgain(): void {
       :room-code="state.roomCode"
       :has-direct-p2p="hasDirectP2p"
       :sound-muted="soundMuted"
+      :chat-open="state.chatOpen"
+      :unread-chat-count="state.unreadChatCount"
       @request-home="handleRequestHome"
       @open-rules="rulesOpen = true"
       @toggle-mute="handleToggleMute"
+      @toggle-chat="setChatOpen(!state.chatOpen)"
     />
 
     <main
@@ -547,9 +557,12 @@ function handlePlayAgain(): void {
         :my-peer-id="state.myPeerId"
         :my-avatar="state.myAvatar"
         :is-host="state.role === 'host'"
+        :match-settings="state.matchSettings"
+        :presence-by-player-id="state.presenceByPlayerId"
         :error-message="state.errorMessage"
         @start-match="startOnlineMatch"
         @update-avatar="updateLobbyAvatar"
+        @update-settings="updateMatchSettings"
         @leave-room="leaveTable"
       />
 
@@ -589,6 +602,9 @@ function handlePlayAgain(): void {
             :player="player"
             :is-current-turn="state.view.current_turn_player_id === player.id"
             :is-viewing="false"
+            :presence="state.presenceByPlayerId[player.id] ?? 'online'"
+            :scoring-enabled="state.view.scoring_enabled"
+            :point-limit="state.view.point_limit"
             class="flex-1 min-w-[155px]"
           />
         </div>
@@ -626,9 +642,14 @@ function handlePlayAgain(): void {
             v-if="state.view.phase === 'game_over'"
             :players="state.view.players"
             :winner-id="state.view.winner_id"
+            :match-winner-id="state.view.match_winner_id"
             :forfeited-player-id="state.view.forfeited_player_id"
+            :scoring-enabled="state.view.scoring_enabled"
+            :point-limit="state.view.point_limit"
+            :rematch-votes="state.rematchVotes"
+            :presence-by-player-id="state.presenceByPlayerId"
             :my-peer-id="state.myPeerId"
-            @play-again="handlePlayAgain"
+            @vote-rematch="handleRematchVote"
             @go-home="leaveTable"
           />
         </div>
@@ -638,6 +659,9 @@ function handlePlayAgain(): void {
             v-if="viewerPlayer"
             :player="viewerPlayer"
             :is-current-turn="state.view.current_turn_player_id === viewerPlayer.id"
+            :presence="state.presenceByPlayerId[viewerPlayer.id] ?? 'online'"
+            :scoring-enabled="state.view.scoring_enabled"
+            :point-limit="state.view.point_limit"
             is-viewing
           />
 
@@ -662,6 +686,15 @@ function handlePlayAgain(): void {
         </div>
       </div>
     </main>
+
+    <ChatPanel
+      v-if="state.mode !== 'idle'"
+      :open="state.chatOpen"
+      :messages="state.chatMessages"
+      :my-peer-id="state.myPeerId"
+      @send="sendChatMessage"
+      @close="setChatOpen(false)"
+    />
 
     <LeaveConfirmModal
       :open="leaveModalOpen"

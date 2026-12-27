@@ -52,4 +52,28 @@ describe('Rust WASM Scala 40 bridge', () => {
     expect(afterForfeit.players[2]?.streak).toBe(-1);
     engine.free();
   });
+
+  it('supports optional MatchSettings scoring and point limits', () => {
+    const players: PlayerInfo[] = [
+      { id: 'p1', name: 'Marco', avatar: 'avatar-1' },
+      { id: 'p2', name: 'Giulia', avatar: 'avatar-2' },
+    ];
+    const engine = new WasmScala40Engine(
+      JSON.stringify(players),
+      7n,
+      JSON.stringify({ scoring_enabled: true, point_limit: 101 }),
+    );
+
+    const view = JSON.parse(engine.view_for('p1')) as PlayerView;
+    expect(view.scoring_enabled).toBe(true);
+    expect(view.point_limit).toBe(101);
+    expect(view.players[0]?.total_points).toBe(0);
+    expect(view.match_winner_id).toBeNull();
+
+    engine.apply_action('p2', JSON.stringify({ type: 'forfeit' }));
+    const ended = JSON.parse(engine.view_for('p1')) as PlayerView;
+    expect(ended.players[0]?.last_round_points).toBe(0);
+    expect(ended.players[1]?.total_points).toBeGreaterThan(0);
+    engine.free();
+  });
 });

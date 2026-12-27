@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useI18n } from '../i18n';
 import type { Card } from '../types/scala40';
 import PlayingCard from './PlayingCard.vue';
 
@@ -6,6 +7,8 @@ defineProps<{
   card: Card | null;
   stage: 'start' | 'flip' | 'glide' | null;
 }>();
+
+const { t } = useI18n();
 </script>
 
 <template>
@@ -21,7 +24,7 @@ defineProps<{
       ]"
     >
       <span class="px-2.5 py-0.5 rounded-full bg-[#1f1e1c]/90 border border-[#81b64c]/60 text-[11px] font-bold text-[#a9da78] shadow">
-        Hai pescato
+        {{ t.game.youDrew }}
       </span>
 
       <div class="perspective-900 w-[76px] h-[110px] sm:w-[88px] sm:h-[126px]">

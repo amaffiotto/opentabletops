@@ -21,6 +21,12 @@ pub struct PublicPlayerState {
     pub losses: u32,
     #[serde(default)]
     pub streak: i32,
+    #[serde(default)]
+    pub total_points: u32,
+    #[serde(default)]
+    pub last_round_points: u32,
+    #[serde(default)]
+    pub eliminated: bool,
 }
 
 /// Filtered game state tailored to a single player, hiding opponents' cards and deck contents.
@@ -32,6 +38,12 @@ pub struct PlayerView {
     pub winner_id: Option<PlayerId>,
     #[serde(default)]
     pub forfeited_player_id: Option<PlayerId>,
+    #[serde(default)]
+    pub scoring_enabled: bool,
+    #[serde(default)]
+    pub point_limit: Option<u32>,
+    #[serde(default)]
+    pub match_winner_id: Option<PlayerId>,
     pub deck_count: usize,
     pub discard_top: Option<Card>,
     pub discard_count: usize,

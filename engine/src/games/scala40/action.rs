@@ -2,6 +2,15 @@
 
 use serde::{Deserialize, Serialize};
 
+/// Configurable match rules selected in the waiting room before starting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct MatchSettings {
+    #[serde(default)]
+    pub scoring_enabled: bool,
+    #[serde(default)]
+    pub point_limit: Option<u32>,
+}
+
 /// Current phase of the active player's turn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

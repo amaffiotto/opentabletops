@@ -2,7 +2,7 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="web/public/logo-crab-dark.png" />
     <source media="(prefers-color-scheme: light)" srcset="web/public/logo-crab.png" />
-    <img src="web/public/logo-crab.png" alt="OpenTableTop" width="560" />
+    <img src="web/public/logo-crab.png" alt="OpenTableTops" width="560" />
   </picture>
 </p>
 

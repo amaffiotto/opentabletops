@@ -1,8 +1,19 @@
 /** Strict protocol types shared between signaling WebSocket and WebRTC P2P data channels. */
 
-import type { GameAction, PlayerView } from '../types/scala40';
+import type { GameAction, MatchSettings, PlayerView } from '../types/scala40';
 
 export type PeerTransport = 'host' | 'p2p' | 'relay';
+export type PresenceStatus = 'online' | 'away' | 'offline';
+export type RematchVote = 'accepted' | 'declined';
+
+export interface ChatMessage {
+  id: string;
+  sender_id: string;
+  sender_name: string;
+  sender_avatar: string;
+  text: string;
+  timestamp: number;
+}
 
 export interface LobbyPlayer {
   id: string;
@@ -18,12 +29,52 @@ export type WireMessage =
       room_code: string;
       host_id: string;
       players: LobbyPlayer[];
+      settings: MatchSettings;
     }
   | {
       type: 'profile_update';
       peer_id: string;
       name: string;
       avatar: string;
+    }
+  | {
+      type: 'sync_request';
+      peer_id: string;
+      name: string;
+      avatar: string;
+    }
+  | {
+      type: 'seat_assigned';
+      seat_id: string;
+    }
+  | {
+      type: 'presence_ping';
+      state: 'online' | 'away';
+    }
+  | {
+      type: 'presence_sync';
+      statuses: Record<string, PresenceStatus>;
+    }
+  | {
+      type: 'rematch_vote';
+      status: RematchVote | 'cancel';
+    }
+  | {
+      type: 'rematch_sync';
+      round_number: number;
+      votes: Record<string, RematchVote>;
+    }
+  | {
+      type: 'chat_send';
+      text: string;
+    }
+  | {
+      type: 'chat_broadcast';
+      message: ChatMessage;
+    }
+  | {
+      type: 'chat_history';
+      messages: ChatMessage[];
     }
   | {
       type: 'player_view';

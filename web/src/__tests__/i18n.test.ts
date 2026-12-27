@@ -15,5 +15,8 @@ describe('error message translation', () => {
     expect(
       translateErrorMessage('Marco si è disconnesso. Può rientrare usando lo stesso link.', 'en'),
     ).toBe('Marco disconnected. They can rejoin using the same link.');
+    expect(translateErrorMessage('La partita è già in corso.', 'en')).toBe(
+      'The match is already in progress.',
+    );
   });
 });
