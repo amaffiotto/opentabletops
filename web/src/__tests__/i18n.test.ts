@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { translateErrorMessage } from '../i18n';
+import { setLocale, translateErrorMessage, useI18n } from '../i18n';
 import { buildBugReportMailto } from '../utils/bugReport';
 import { isKnownAppPath } from '../utils/routing';
 
@@ -36,5 +36,19 @@ describe('error message translation', () => {
     expect(isKnownAppPath('')).toBe(true);
     expect(isKnownAppPath('/missing')).toBe(false);
     expect(isKnownAppPath('/rooms/K7P2')).toBe(false);
+  });
+
+  it('provides distinct Blackjack and Scala 40 rules in both IT and EN locales', () => {
+    const { t } = useI18n();
+    setLocale('it');
+    expect(t.value.rulesModal.blackjack.title).toBeTruthy();
+    expect(t.value.rulesModal.blackjack.title).not.toBe(t.value.rulesModal.title);
+    expect(t.value.rulesModal.blackjack.p1).toContain('21');
+
+    setLocale('en');
+    expect(t.value.rulesModal.blackjack.title).toBeTruthy();
+    expect(t.value.rulesModal.blackjack.title).not.toBe(t.value.rulesModal.title);
+    expect(t.value.rulesModal.blackjack.p1).toContain('21');
+    setLocale('it');
   });
 });

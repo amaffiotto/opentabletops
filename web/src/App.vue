@@ -16,6 +16,7 @@ import RoundOverOverlay from './components/RoundOverOverlay.vue';
 import RulesModal from './components/RulesModal.vue';
 import TableMelds from './components/TableMelds.vue';
 import TurnBannerOverlay from './components/TurnBannerOverlay.vue';
+import UiIcon from './components/UiIcon.vue';
 import WaitingRoom from './components/WaitingRoom.vue';
 import { translateErrorMessage, useI18n } from './i18n';
 import { useGameStore } from './stores/gameStore';
@@ -851,8 +852,9 @@ function handleRematchVote(status: 'accepted' | 'declined' | 'cancel'): void {
             class="absolute top-3 left-1/2 -translate-x-1/2 z-40 max-w-[92%] px-4 py-2 rounded-xl bg-[#3b2d12]/95 border-2 border-[#f0b429] text-[#fef3c7] shadow-2xl text-center cursor-pointer animate-bj-pop"
             @click="resetDiscardIdleTimer"
           >
-            <span class="block text-xs sm:text-sm font-extrabold">
-              ⏰ {{ t.game.discardReminderTitle }}
+            <span class="flex items-center justify-center gap-1.5 text-xs sm:text-sm font-extrabold">
+              <UiIcon name="clock" :size="14" class="text-[#f0b429] shrink-0" />
+              <span>{{ t.game.discardReminderTitle }}</span>
             </span>
             <span class="block text-[11px] sm:text-xs text-[#fde68a] mt-0.5">
               {{
@@ -955,7 +957,12 @@ function handleRematchVote(status: 'accepted' | 'declined' | 'cancel'): void {
       @forfeit-leave="handleForfeitLeave"
     />
 
-    <RulesModal :open="rulesOpen" :bug-context="footerContext" @close="rulesOpen = false" />
+    <RulesModal
+      :open="rulesOpen"
+      :game-type="activeGame"
+      :bug-context="footerContext"
+      @close="rulesOpen = false"
+    />
 
     <LegalModal
       :open="legalOpen"

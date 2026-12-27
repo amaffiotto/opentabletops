@@ -13,15 +13,16 @@ import {
   playWinSound,
 } from '../utils/sound';
 import BlackjackCard from './BlackjackCard.vue';
+import UiIcon from './UiIcon.vue';
 
 const CHIP_VALUES = [1, 5, 25, 100, 500] as const;
 
 const CHIP_STYLES: Record<number, string> = {
-  1: 'bg-[#4f4b46] border-[#bdb7af] text-white',
-  5: 'bg-[#b84a39] border-[#f2a89d] text-white',
-  25: 'bg-[#3d6b47] border-[#9fd4a9] text-white',
-  100: 'bg-[#35527a] border-[#99bce8] text-white',
-  500: 'bg-[#8f6425] border-[#ebd093] text-white',
+  1: 'bg-[#403d38] border-[#a8a298] text-white',
+  5: 'bg-[#9e3e31] border-[#e69a8f] text-white',
+  25: 'bg-[#335d3f] border-[#8fc49c] text-white',
+  100: 'bg-[#2f496b] border-[#8fb0db] text-white',
+  500: 'bg-[#7d5822] border-[#e0be7c] text-white',
 };
 
 const props = defineProps<{
@@ -375,6 +376,17 @@ function outcomeBadge(hand: BlackjackHandView): { label: string; cls: string } |
   return { label: t.value.blackjack.outcomeLose, cls: 'bg-[#8f382b] text-white' };
 }
 
+/** Returns subtle semantic score pill classes for Blackjack and bust totals. */
+function scorePillTone(isBj: boolean, isBust: boolean): string {
+  if (isBj) {
+    return 'bg-[#2c2516] border-[#e5a93c]/60 text-[#f3d492]';
+  }
+  if (isBust) {
+    return 'bg-[#3a1f1c] border-[#b84a39]/70 text-[#f5b7ae]';
+  }
+  return 'bg-[#1a1917]/90 border-white/15 text-white';
+}
+
 /** Returns true when a seat currently holds the active play turn. */
 function isSeatActive(seat: BlackjackSeatView, seatIdx: number): boolean {
   return props.view.phase === 'player_turn' && props.view.active_seat_index === seatIdx && !seat.eliminated;
@@ -383,33 +395,46 @@ function isSeatActive(seat: BlackjackSeatView, seatIdx: number): boolean {
 
 <template>
   <div class="w-full h-full min-h-0 flex flex-col bg-[#23211e] text-[#e8e6e1] sm:rounded-xl sm:border sm:border-[#383530] overflow-hidden shadow-xl">
-    <header class="h-10 shrink-0 px-3 sm:px-4 bg-[#1d1b18] border-b border-white/[0.06] flex items-center justify-between gap-2">
+    <header class="h-11 shrink-0 px-3 sm:px-4 bg-[#1d1b18] border-b border-white/[0.06] flex items-center justify-between gap-2">
       <div class="flex items-center gap-2 sm:gap-3 min-w-0">
         <span class="text-xs sm:text-sm font-extrabold text-white tracking-tight shrink-0">
           {{ t.blackjack.title }}
         </span>
-        <span class="px-2.5 py-0.5 rounded-full bg-[#151412] border border-[#81b64c]/40 text-xs font-extrabold text-[#a9da78] tabular-nums shrink-0">
-          {{ (mySeat?.balance ?? 0).toLocaleString() }}
+        <span
+          class="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#151412] border border-[#81b64c]/40 text-xs font-extrabold text-[#a9da78] tabular-nums shrink-0"
+          :title="t.blackjack.virtualNote"
+        >
+          <UiIcon name="chips" :size="14" class="text-[#92c55d]" />
+          <span>{{ (mySeat?.balance ?? 0).toLocaleString() }}</span>
         </span>
         <div
           v-if="view.settings.winning_target"
           class="hidden sm:flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[#2a2417] border border-[#e5a93c]/40 text-[10px] font-bold text-[#f3d492] tabular-nums shrink-0"
         >
+          <UiIcon name="trophy" :size="13" class="text-[#e5a93c]" />
           <span>{{ t.blackjack.targetBadge(view.settings.winning_target) }}</span>
-          <span class="text-white/60">{{ targetProgressPct }}%</span>
+          <span class="text-white/55">{{ targetProgressPct }}%</span>
         </div>
       </div>
 
-      <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
-        <span class="hidden sm:inline text-[11px] font-semibold text-white/45 tabular-nums">
-          {{ t.blackjack.shoeLabel(view.shoe_remaining) }}
+      <div class="flex items-center gap-2 sm:gap-3 shrink-0">
+        <span
+          v-if="mySeat"
+          class="hidden md:inline text-[11px] font-semibold text-white/45 tabular-nums"
+        >
+          {{ t.blackjack.sessionRecord(mySeat.wins, mySeat.losses, mySeat.pushes) }}
+        </span>
+        <span class="hidden sm:flex items-center gap-1 text-[11px] font-semibold text-white/45 tabular-nums">
+          <UiIcon name="layers" :size="13" class="text-white/45" />
+          <span>{{ view.shoe_remaining }}</span>
         </span>
         <button
           type="button"
-          class="px-2 py-0.5 rounded text-[11px] font-semibold text-white/55 hover:text-white hover:bg-white/5 cursor-pointer"
+          class="flex items-center gap-1.5 px-2 py-1 rounded text-[11px] font-semibold text-white/60 hover:text-white hover:bg-white/5 cursor-pointer"
           @click="emit('leave')"
         >
-          {{ t.blackjack.leaveTableBtn }}
+          <UiIcon name="logout" :size="13" />
+          <span class="hidden sm:inline">{{ t.blackjack.leaveTableBtn }}</span>
         </button>
       </div>
     </header>
@@ -455,13 +480,19 @@ function isSeatActive(seat: BlackjackSeatView, seatIdx: number): boolean {
 
         <span
           v-if="displayedDealerScore"
-          class="px-3 py-0.5 rounded-md bg-[#2a2825] border border-white/15 text-xs font-extrabold text-white tabular-nums shadow"
+          :class="[
+            'px-3 py-0.5 rounded-md border text-xs font-extrabold tabular-nums shadow',
+            scorePillTone(
+              Boolean(showOutcome && view.dealer_is_blackjack),
+              Boolean(showOutcome && view.dealer_is_bust),
+            ),
+          ]"
         >
           {{ displayedDealerScore }}
         </span>
       </div>
 
-      <div class="z-10 my-auto flex flex-col items-center justify-center gap-1.5 text-center px-2">
+      <div class="z-10 my-auto flex flex-col items-center justify-center gap-1 text-center px-2">
         <div
           v-if="roundBanner"
           :class="[
@@ -471,14 +502,17 @@ function isSeatActive(seat: BlackjackSeatView, seatIdx: number): boolean {
         >
           {{ roundBanner.text }}
         </div>
-        <template v-else>
-          <div class="bj-ribbon px-6 sm:px-8 py-1 bg-[#292724]/85 border border-white/[0.07] text-[9px] sm:text-[10px] font-extrabold tracking-[0.14em] text-white/45 uppercase">
+        <div
+          v-else
+          class="flex flex-col items-center gap-0.5 py-1.5 px-6 sm:px-10 border-y border-white/[0.08]"
+        >
+          <span class="text-[9px] sm:text-[10px] font-bold tracking-[0.16em] text-white/30 uppercase">
             {{ t.blackjack.ribbonPay }}
-          </div>
-          <div class="bj-ribbon px-5 sm:px-7 py-0.5 bg-[#23211e]/75 border border-white/[0.06] text-[8px] sm:text-[9px] font-bold tracking-[0.14em] text-white/35 uppercase">
+          </span>
+          <span class="text-[8px] sm:text-[9px] font-semibold tracking-[0.14em] text-white/22 uppercase">
             {{ t.blackjack.ribbonInsurance }}
-          </div>
-        </template>
+          </span>
+        </div>
       </div>
 
       <div class="w-full flex items-end justify-center gap-3 sm:gap-6 min-h-[116px] sm:min-h-[158px] my-auto z-10 px-1">
@@ -486,12 +520,12 @@ function isSeatActive(seat: BlackjackSeatView, seatIdx: number): boolean {
           v-for="(seat, sIdx) in view.seats"
           :key="seat.id"
           :class="[
-            'relative flex flex-col items-center gap-1.5 rounded-2xl px-2 sm:px-3 py-1.5 transition-all',
+            'relative flex flex-col items-center gap-1.5 rounded-2xl px-2 sm:px-3 py-1.5 border transition-colors',
             isSeatActive(seat, sIdx)
-              ? 'ring-2 ring-[#81b64c] bg-[#81b64c]/[0.08]'
+              ? 'border-[#81b64c]/80 bg-black/20 shadow-[inset_0_2px_0_0_rgba(129,182,76,0.55),inset_0_-2px_0_0_rgba(129,182,76,0.35)]'
               : seat.eliminated
-                ? 'opacity-45'
-                : '',
+                ? 'border-transparent opacity-45'
+                : 'border-transparent',
           ]"
         >
           <div v-if="view.seats.length > 1" class="flex items-center gap-1.5">
@@ -525,7 +559,12 @@ function isSeatActive(seat: BlackjackSeatView, seatIdx: number): boolean {
                   : '',
               ]"
             >
-              <span class="px-3 py-0.5 rounded-md bg-[#2a2825] border border-white/15 text-xs font-extrabold text-white tabular-nums shadow">
+              <span
+                :class="[
+                  'px-3 py-0.5 rounded-md border text-xs font-extrabold tabular-nums shadow',
+                  scorePillTone(hand.is_blackjack, hand.is_bust),
+                ]"
+              >
                 {{ formatHandScore(hand) }}
               </span>
 
@@ -580,11 +619,12 @@ function isSeatActive(seat: BlackjackSeatView, seatIdx: number): boolean {
         class="fixed sm:absolute inset-0 z-40 bg-black/75 backdrop-blur-[2px] flex items-center justify-center p-4"
       >
         <div class="w-full max-w-sm bg-[#23211e] border border-[#3d3a36] rounded-2xl p-5 shadow-2xl space-y-4 text-center animate-bj-pop">
-          <h2 class="font-display text-xl font-bold text-white">
-            <template v-if="matchWinnerSeat?.id === myPeerId">{{ t.blackjack.youWonMatch }}</template>
-            <template v-else-if="matchWinnerSeat">{{ t.blackjack.matchWinnerTitle(matchWinnerSeat.name) }}</template>
-            <template v-else-if="view.seats.length === 1">{{ t.blackjack.outOfChipsTitle }}</template>
-            <template v-else>{{ t.blackjack.dealerWonAllBroke }}</template>
+          <h2 class="font-display text-xl font-bold text-white flex items-center justify-center gap-2">
+            <UiIcon v-if="matchWinnerSeat" name="trophy" :size="20" class="text-[#e5a93c]" />
+            <span v-if="matchWinnerSeat?.id === myPeerId">{{ t.blackjack.youWonMatch }}</span>
+            <span v-else-if="matchWinnerSeat">{{ t.blackjack.matchWinnerTitle(matchWinnerSeat.name) }}</span>
+            <span v-else-if="view.seats.length === 1">{{ t.blackjack.outOfChipsTitle }}</span>
+            <span v-else>{{ t.blackjack.dealerWonAllBroke }}</span>
           </h2>
 
           <ul class="space-y-1.5 text-left">
@@ -636,9 +676,12 @@ function isSeatActive(seat: BlackjackSeatView, seatIdx: number): boolean {
         v-if="view.phase === 'insurance' && !mySeat?.insurance_decided"
         class="max-w-[680px] mx-auto bg-[#2a2315] border border-[#e5a93c]/60 rounded-lg px-3 py-2 flex flex-wrap items-center justify-between gap-2 animate-bj-pop"
       >
-        <div class="text-xs leading-tight">
-          <span class="font-extrabold text-[#f3d492]">{{ t.blackjack.insuranceTitle }}</span>
-          <span class="hidden sm:inline text-white/70 ml-1.5">{{ t.blackjack.insuranceSubtitle }}</span>
+        <div class="flex items-center gap-2 text-xs leading-tight">
+          <UiIcon name="shield" :size="15" class="text-[#e5a93c] shrink-0" />
+          <div>
+            <span class="font-extrabold text-[#f3d492]">{{ t.blackjack.insuranceTitle }}</span>
+            <span class="hidden sm:inline text-white/70 ml-1.5">{{ t.blackjack.insuranceSubtitle }}</span>
+          </div>
         </div>
         <div class="flex items-center gap-1.5">
           <button
@@ -664,40 +707,40 @@ function isSeatActive(seat: BlackjackSeatView, seatIdx: number): boolean {
         <button
           type="button"
           :disabled="animating || !view.can_double"
-          class="py-2 sm:py-2.5 px-1 sm:px-2 rounded-lg bg-[#2a2825] hover:bg-[#35322e] border border-[#3e3b36] text-[11px] sm:text-sm font-bold text-white flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
+          class="py-2 sm:py-2.5 px-1 sm:px-2 rounded-lg bg-[#2b2926] hover:bg-[#35322e] border border-[#3e3b36] shadow-[0_2px_0_0_#151412] active:translate-y-px text-[11px] sm:text-sm font-bold text-white flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer disabled:opacity-35 disabled:shadow-none disabled:cursor-not-allowed transition-colors"
           @click="sendAction({ type: 'double_down' })"
         >
-          <span class="text-[#81b64c] font-extrabold text-xs">×2</span>
+          <UiIcon name="double" :size="15" class="text-[#92c55d] shrink-0" />
           <span>{{ t.blackjack.double }}</span>
         </button>
 
         <button
           type="button"
           :disabled="animating || !view.can_hit"
-          class="py-2 sm:py-2.5 px-1 sm:px-2 rounded-lg bg-[#2a2825] hover:bg-[#35322e] border border-[#3e3b36] text-[11px] sm:text-sm font-bold text-white flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
+          class="py-2 sm:py-2.5 px-1 sm:px-2 rounded-lg bg-[#2b2926] hover:bg-[#35322e] border border-[#3e3b36] shadow-[0_2px_0_0_#151412] active:translate-y-px text-[11px] sm:text-sm font-bold text-white flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer disabled:opacity-35 disabled:shadow-none disabled:cursor-not-allowed transition-colors"
           @click="sendAction({ type: 'hit' })"
         >
-          <span class="text-[#6cb2eb] font-extrabold text-xs">+</span>
+          <UiIcon name="hit" :size="15" class="text-[#7fb5d8] shrink-0" />
           <span>{{ t.blackjack.hit }}</span>
         </button>
 
         <button
           type="button"
           :disabled="animating || !view.can_stand"
-          class="py-2 sm:py-2.5 px-1 sm:px-2 rounded-lg bg-[#2a2825] hover:bg-[#35322e] border border-[#3e3b36] text-[11px] sm:text-sm font-bold text-white flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
+          class="py-2 sm:py-2.5 px-1 sm:px-2 rounded-lg bg-[#2b2926] hover:bg-[#35322e] border border-[#3e3b36] shadow-[0_2px_0_0_#151412] active:translate-y-px text-[11px] sm:text-sm font-bold text-white flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer disabled:opacity-35 disabled:shadow-none disabled:cursor-not-allowed transition-colors"
           @click="sendAction({ type: 'stand' })"
         >
-          <span class="text-[#c084fc] font-extrabold text-xs">✋</span>
+          <UiIcon name="stand" :size="15" class="text-[#d99b66] shrink-0" />
           <span>{{ t.blackjack.stand }}</span>
         </button>
 
         <button
           type="button"
           :disabled="animating || !view.can_split"
-          class="py-2 sm:py-2.5 px-1 sm:px-2 rounded-lg bg-[#2a2825] hover:bg-[#35322e] border border-[#3e3b36] text-[11px] sm:text-sm font-bold text-white flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
+          class="py-2 sm:py-2.5 px-1 sm:px-2 rounded-lg bg-[#2b2926] hover:bg-[#35322e] border border-[#3e3b36] shadow-[0_2px_0_0_#151412] active:translate-y-px text-[11px] sm:text-sm font-bold text-white flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer disabled:opacity-35 disabled:shadow-none disabled:cursor-not-allowed transition-colors"
           @click="sendAction({ type: 'split' })"
         >
-          <span class="text-[#e5a93c] font-extrabold text-xs">⇄</span>
+          <UiIcon name="split" :size="15" class="text-[#e5a93c] shrink-0" />
           <span>{{ t.blackjack.split }}</span>
         </button>
       </div>
@@ -710,7 +753,7 @@ function isSeatActive(seat: BlackjackSeatView, seatIdx: number): boolean {
             type="button"
             :disabled="!isBettingUi || isWaitingOthersBet || Boolean(mySeat?.eliminated)"
             :class="[
-              'w-8 h-8 sm:w-9 sm:h-9 rounded-full border-2 border-dashed text-[10px] sm:text-[11px] font-extrabold shadow flex items-center justify-center transition-transform hover:-translate-y-0.5 active:scale-95 cursor-pointer tabular-nums disabled:opacity-35 disabled:cursor-not-allowed',
+              'bj-chip w-8 h-8 sm:w-9 sm:h-9 rounded-full text-[10px] sm:text-[11px] font-extrabold flex items-center justify-center transition-transform hover:-translate-y-0.5 active:scale-95 cursor-pointer tabular-nums disabled:opacity-35 disabled:cursor-not-allowed',
               CHIP_STYLES[chip],
             ]"
             @click="addChip(chip)"
@@ -719,8 +762,8 @@ function isSeatActive(seat: BlackjackSeatView, seatIdx: number): boolean {
           </button>
         </div>
 
-        <div class="flex-1 min-w-[175px] max-w-[290px] flex items-center gap-1 bg-[#161513] border border-[#3e3b36] focus-within:border-[#81b64c] rounded-lg px-2 py-1">
-          <span class="text-[#81b64c] text-xs font-extrabold select-none">●</span>
+        <div class="flex-1 min-w-[175px] max-w-[290px] flex items-center gap-1.5 bg-[#161513] border border-[#3e3b36] focus-within:border-[#81b64c] rounded-lg px-2 py-1">
+          <UiIcon name="chips" :size="15" class="text-[#81b64c] shrink-0" />
           <input
             id="bj-bet-input"
             v-model.number="betInput"
@@ -794,15 +837,5 @@ function isSeatActive(seat: BlackjackSeatView, seatIdx: number): boolean {
         {{ displayError }}
       </p>
     </footer>
-
-    <div class="hidden sm:flex shrink-0 h-7 px-4 bg-[#181715] border-t border-white/[0.05] items-center justify-between text-[10px] text-white/40">
-      <span v-if="mySeat" class="tabular-nums font-semibold">
-        {{ t.blackjack.sessionRecord(mySeat.wins, mySeat.losses, mySeat.pushes) }}
-      </span>
-      <span class="font-display font-bold tracking-tight text-white/25 text-xs">
-        OpenTableTops
-      </span>
-      <span>{{ t.blackjack.virtualNote }}</span>
-    </div>
   </div>
 </template>

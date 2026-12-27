@@ -78,7 +78,7 @@ async function copyRoomLink(): Promise<void> {
           :class="[
             'px-2 py-0.5 rounded text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap',
             activeGame === 'blackjack'
-              ? 'bg-[#173026] text-[#4ade80]'
+              ? 'bg-[#302e2b] text-white'
               : 'text-white/50 hover:text-white',
           ]"
           @click="emit('selectGame', 'blackjack')"
@@ -109,7 +109,7 @@ async function copyRoomLink(): Promise<void> {
           :class="[
             'flex items-center justify-between px-2.5 py-2 rounded-md text-sm font-semibold cursor-pointer transition-colors',
             activeGame === 'blackjack'
-              ? 'bg-[#142a22] text-[#4ade80]'
+              ? 'bg-[#302e2b] text-white'
               : 'text-white/65 hover:text-white hover:bg-white/5',
           ]"
           @click="emit('selectGame', 'blackjack')"
@@ -117,7 +117,7 @@ async function copyRoomLink(): Promise<void> {
           <span>{{ t.rail.blackjack }}</span>
           <span
             v-if="activeGame === 'blackjack'"
-            class="w-2 h-2 rounded-full bg-[#22c55e]"
+            class="w-2 h-2 rounded-full bg-[#81b64c]"
           />
         </button>
         <div class="flex items-center justify-between px-2.5 py-2 rounded-md text-white/35 text-sm font-medium select-none">
@@ -131,7 +131,7 @@ async function copyRoomLink(): Promise<void> {
       </div>
 
       <div
-        v-if="activeGame === 'scala40' && inRoomOrGame && roomCode && roomCode !== 'BOTS'"
+        v-if="inRoomOrGame && roomCode && roomCode !== 'BOTS' && roomCode !== 'SOLO'"
         class="hidden lg:flex flex-col gap-1.5 p-2.5 rounded-lg bg-[#201e1c] border border-[#3a3733]"
       >
         <div class="flex items-center justify-between text-xs">
@@ -153,7 +153,7 @@ async function copyRoomLink(): Promise<void> {
 
     <div class="flex lg:flex-col items-center lg:items-stretch gap-1 shrink-0">
       <button
-        v-if="activeGame === 'scala40' && inRoomOrGame && roomCode && roomCode !== 'BOTS'"
+        v-if="inRoomOrGame && roomCode && roomCode !== 'BOTS' && roomCode !== 'SOLO'"
         type="button"
         class="lg:hidden px-2 py-1 rounded bg-[#302e2b] border border-white/10 text-[11px] font-bold text-white tabular-nums cursor-pointer"
         @click="copyRoomLink"

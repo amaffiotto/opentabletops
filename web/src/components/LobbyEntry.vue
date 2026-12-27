@@ -3,6 +3,7 @@ import { computed, ref } from 'vue';
 import { translateErrorMessage, useI18n } from '../i18n';
 import type { GameType } from '../network/protocol';
 import AvatarSelector from './AvatarSelector.vue';
+import BlackjackPreviewPanel from './BlackjackPreviewPanel.vue';
 import HowToPlayPanel from './HowToPlayPanel.vue';
 
 const props = withDefaults(
@@ -247,42 +248,10 @@ function handlePrimarySubmit(): void {
     </div>
 
     <div class="home-area-howto bg-[#1c1a17] border border-[#34312d] rounded-xl home-panel-body flex flex-col justify-between">
-      <div
+      <BlackjackPreviewPanel
         v-if="gameType === 'blackjack'"
-        class="flex flex-col justify-between h-full gap-3"
-      >
-        <div class="bj-table-felt rounded-lg p-3.5 sm:p-4 border border-white/[0.06] space-y-2.5">
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-extrabold text-[#4ade80] tracking-wider uppercase">
-              {{ t.rail.blackjack }}
-            </span>
-            <span class="px-2 py-0.5 rounded-full bg-[#00e701]/15 border border-[#00e701]/40 text-[10px] font-bold text-[#86efac]">
-              3:2
-            </span>
-          </div>
-          <ul class="space-y-1.5 text-xs text-white/80">
-            <li class="flex items-center gap-2">
-              <span class="w-1.5 h-1.5 rounded-full bg-[#00e701]" />
-              {{ t.lobby.bjFeaturePayout }}
-            </li>
-            <li class="flex items-center gap-2">
-              <span class="w-1.5 h-1.5 rounded-full bg-[#38bdf8]" />
-              {{ t.lobby.bjFeatureDealer }}
-            </li>
-            <li class="flex items-center gap-2">
-              <span class="w-1.5 h-1.5 rounded-full bg-[#818cf8]" />
-              {{ t.lobby.bjFeatureActions }}
-            </li>
-            <li class="flex items-center gap-2">
-              <span class="w-1.5 h-1.5 rounded-full bg-[#eab308]" />
-              {{ t.lobby.bjFeatureChips }}
-            </li>
-          </ul>
-        </div>
-        <p class="text-[11px] text-white/45 text-center">
-          {{ t.blackjack.virtualNote }}
-        </p>
-      </div>
+        @open-rules="emit('openRules')"
+      />
       <HowToPlayPanel v-else @open-rules="emit('openRules')" />
     </div>
   </div>

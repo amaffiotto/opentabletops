@@ -63,17 +63,17 @@ const sizeClass = computed(() =>
       </div>
 
       <div
-        class="backface-hidden rotate-y-180 absolute inset-0 rounded-lg overflow-hidden bg-[#21382c] shadow-[0_8px_22px_rgba(0,0,0,0.45)] ring-1 ring-white/20 p-1.5 flex items-center justify-center"
+        class="backface-hidden rotate-y-180 absolute inset-0 rounded-lg overflow-hidden bg-[#1e3127] shadow-[0_8px_22px_rgba(0,0,0,0.45)] ring-1 ring-white/20 p-1.5 flex items-center justify-center"
       >
-        <div class="w-full h-full rounded-md border border-white/25 bg-[#1b2e24] flex flex-col items-center justify-center gap-1">
+        <div
+          class="w-full h-full rounded-md border border-white/20 flex items-center justify-center"
+          style="background-image: repeating-linear-gradient(45deg, rgba(255,255,255,0.035) 0, rgba(255,255,255,0.035) 2px, transparent 2px, transparent 8px); background-color: #18281f;"
+        >
           <img
             src="/logo-crab-icon.png"
             alt=""
             class="w-7 sm:w-10 h-auto object-contain opacity-90 select-none pointer-events-none"
           />
-          <span class="hidden sm:block text-[7px] font-extrabold tracking-[0.14em] text-white/60 uppercase">
-            OTT
-          </span>
         </div>
       </div>
     </div>

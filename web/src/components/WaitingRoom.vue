@@ -80,8 +80,10 @@ async function shareInviteLink(): Promise<void> {
   }
   try {
     await navigator.share({
-      title: 'Scala 40 — opentabletops.com',
-      text: t.value.waiting.shareText(props.roomCode),
+      title: isBlackjack.value ? 'Blackjack — opentabletops.com' : 'Scala 40 — opentabletops.com',
+      text: isBlackjack.value
+        ? t.value.waiting.bjShareText(props.roomCode)
+        : t.value.waiting.shareText(props.roomCode),
       url: inviteUrl.value,
     });
   } catch {
@@ -313,9 +315,9 @@ function setBjTarget(target: number | null): void {
 
         <div
           v-if="isBlackjack"
-          class="p-3 rounded-xl bg-[#161c26] border border-white/[0.08] space-y-2.5"
+          class="p-3 rounded-xl bg-[#2c2a27] border border-[#3f3c37] space-y-2.5"
         >
-          <h3 class="text-xs font-extrabold text-[#4ade80] tracking-tight">
+          <h3 class="text-xs font-extrabold text-white tracking-tight">
             {{ t.waiting.bjSettingsHeading }}
           </h3>
 
@@ -332,8 +334,8 @@ function setBjTarget(target: number | null): void {
                   :class="[
                     'px-2 py-1 rounded text-[11px] font-bold tabular-nums cursor-pointer transition-colors',
                     blackjackSettings.starting_balance === preset
-                      ? 'bg-[#00e701] text-[#052408]'
-                      : 'bg-[#0f151e] text-white/70 hover:text-white',
+                      ? 'bg-[#81b64c] text-[#11200a]'
+                      : 'bg-[#1f1d1b] text-white/70 hover:text-white',
                   ]"
                   @click="setBjStartingBalance(preset)"
                 >
@@ -346,7 +348,7 @@ function setBjTarget(target: number | null): void {
                 min="10"
                 max="1000000"
                 :value="blackjackSettings.starting_balance"
-                class="w-full px-2.5 py-1.5 rounded-lg bg-[#0f151e] border border-white/10 focus:border-[#00e701] focus:outline-none text-base sm:text-xs font-bold text-white tabular-nums"
+                class="w-full px-2.5 py-1.5 rounded-lg bg-[#1f1d1b] border border-white/10 focus:border-[#81b64c] focus:outline-none text-base sm:text-xs font-bold text-white tabular-nums"
                 @change="setBjStartingBalance(Number(($event.target as HTMLInputElement).value))"
               />
             </div>
@@ -363,8 +365,8 @@ function setBjTarget(target: number | null): void {
                   :class="[
                     'px-2 py-1 rounded text-[11px] font-bold tabular-nums cursor-pointer transition-colors',
                     blackjackSettings.winning_target === target
-                      ? 'bg-[#eab308] text-[#1a1405]'
-                      : 'bg-[#0f151e] text-white/70 hover:text-white',
+                      ? 'bg-[#e5a93c] text-[#241905]'
+                      : 'bg-[#1f1d1b] text-white/70 hover:text-white',
                   ]"
                   @click="setBjTarget(target)"
                 >
@@ -378,7 +380,7 @@ function setBjTarget(target: number | null): void {
                 :min="blackjackSettings.starting_balance + 1"
                 max="10000000"
                 :value="blackjackSettings.winning_target"
-                class="w-full px-2.5 py-1.5 rounded-lg bg-[#0f151e] border border-white/10 focus:border-[#eab308] focus:outline-none text-base sm:text-xs font-bold text-white tabular-nums"
+                class="w-full px-2.5 py-1.5 rounded-lg bg-[#1f1d1b] border border-white/10 focus:border-[#e5a93c] focus:outline-none text-base sm:text-xs font-bold text-white tabular-nums"
                 @change="setBjTarget(Number(($event.target as HTMLInputElement).value))"
               />
             </div>
@@ -386,7 +388,7 @@ function setBjTarget(target: number | null): void {
 
           <div v-else class="space-y-1 text-xs text-white/80 tabular-nums">
             <p>{{ t.waiting.bjSummaryStart(blackjackSettings.starting_balance) }}</p>
-            <p class="text-[#fde047]">{{ t.waiting.bjSummaryTarget(blackjackSettings.winning_target) }}</p>
+            <p class="text-[#e5a93c]">{{ t.waiting.bjSummaryTarget(blackjackSettings.winning_target) }}</p>
           </div>
 
           <p class="text-[11px] text-white/45 leading-snug">
