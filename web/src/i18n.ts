@@ -278,6 +278,16 @@ const IT_MESSAGES = {
     p4: 'puoi pescare dagli scarti, attaccare carte alle combinazioni sul tavolo e recuperare un Jolly sostituendolo con la carta esatta (da rigiocare nello stesso turno).',
     close: 'Chiudi',
   },
+  footer: {
+    madeByPrefix: 'Made by ',
+    madeBySuffix: ' with ❤️',
+    artworkBy: 'Artwork by Nina',
+    reportBug: 'Segnala un bug',
+    github: 'GitHub',
+    bugSubject: '[Bug] opentabletops.com',
+    bugBody: (context: string) =>
+      `Ciao Andrea,\n\nho trovato un problema su opentabletops.com:\n- Cosa stavo facendo:\n- Cosa è successo:\n\n---\nContesto tecnico: ${context}\n`,
+  },
 };
 
 type Messages = typeof IT_MESSAGES;
@@ -505,6 +515,16 @@ const EN_MESSAGES: Messages = {
     afterLabel: 'After opening:',
     p4: 'you may draw from the discard pile, attach cards to table melds, and swap out a Joker with the exact card it represents (must be played the same turn).',
     close: 'Close',
+  },
+  footer: {
+    madeByPrefix: 'Made by ',
+    madeBySuffix: ' with ❤️',
+    artworkBy: 'Artwork by Nina',
+    reportBug: 'Report a bug',
+    github: 'GitHub',
+    bugSubject: '[Bug] opentabletops.com',
+    bugBody: (context: string) =>
+      `Hi Andrea,\n\nI found an issue on opentabletops.com:\n- What I was doing:\n- What happened:\n\n---\nTechnical context: ${context}\n`,
   },
 };
 

@@ -39,3 +39,15 @@ variable "github_oidc_repo_sub" {
   type        = string
   default     = "amaffiotto@231421723/opentabletop.gg@1512987571"
 }
+
+variable "alert_email" {
+  description = "Email address receiving downtime, Lambda error, and monthly AWS budget alerts."
+  type        = string
+  default     = "info@amaffiotto.dev"
+}
+
+variable "monthly_budget_usd" {
+  description = "Monthly AWS cost budget threshold in USD."
+  type        = string
+  default     = "5"
+}

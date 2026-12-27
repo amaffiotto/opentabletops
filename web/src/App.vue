@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import AppFooter from './components/AppFooter.vue';
 import ChatPanel from './components/ChatPanel.vue';
 import DeckAndDiscard from './components/DeckAndDiscard.vue';
 import DrawnCardOverlay from './components/DrawnCardOverlay.vue';
@@ -73,6 +74,12 @@ let prevIsMyTurn = false;
 let prevPhase: string | null = null;
 
 const inMatch = computed(() => state.mode === 'online-game');
+
+const footerContext = computed(() => {
+  const viewport =
+    typeof window !== 'undefined' ? `${window.innerWidth}x${window.innerHeight}` : 'unknown';
+  return `mode=${state.mode}, role=${state.role}, lang=${locale.value}, viewport=${viewport}`;
+});
 
 const viewerPlayer = computed(
   () => state.view?.players.find((p) => p.id === state.activeViewerId) ?? null,
@@ -685,6 +692,8 @@ function handleRematchVote(status: 'accepted' | 'declined' | 'cancel'): void {
           />
         </div>
       </div>
+
+      <AppFooter v-if="!inMatch" :context="footerContext" />
     </main>
 
     <ChatPanel
@@ -703,6 +712,6 @@ function handleRematchVote(status: 'accepted' | 'declined' | 'cancel'): void {
       @forfeit-leave="handleForfeitLeave"
     />
 
-    <RulesModal :open="rulesOpen" @close="rulesOpen = false" />
+    <RulesModal :open="rulesOpen" :bug-context="footerContext" @close="rulesOpen = false" />
   </div>
 </template>

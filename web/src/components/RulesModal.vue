@@ -1,15 +1,27 @@
 <script setup lang="ts">
+import { computed } from 'vue';
 import { useI18n } from '../i18n';
+import { buildBugReportMailto } from '../utils/bugReport';
 
-defineProps<{
-  open: boolean;
-}>();
+const props = withDefaults(
+  defineProps<{
+    open: boolean;
+    bugContext?: string;
+  }>(),
+  {
+    bugContext: 'in-game',
+  },
+);
 
 const emit = defineEmits<{
   close: [];
 }>();
 
 const { t } = useI18n();
+
+const bugMailto = computed(() =>
+  buildBugReportMailto(t.value.footer.bugSubject, t.value.footer.bugBody(props.bugContext)),
+);
 </script>
 
 <template>
@@ -50,6 +62,28 @@ const { t } = useI18n();
       >
         {{ t.rulesModal.close }}
       </button>
+
+      <div class="mt-4 pt-3 border-t border-white/[0.06] flex flex-wrap items-center justify-between gap-2 text-[11px] text-white/45">
+        <span>
+          {{ t.footer.madeByPrefix }}<strong class="font-semibold text-white/65">Andrea Maffiotto</strong>{{ t.footer.madeBySuffix }}
+        </span>
+        <div class="flex items-center gap-3">
+          <a
+            :href="bugMailto"
+            class="hover:text-white/80 underline underline-offset-2 transition-colors"
+          >
+            {{ t.footer.reportBug }}
+          </a>
+          <a
+            href="https://github.com/amaffiotto/opentabletops"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="hover:text-white/80 transition-colors"
+          >
+            {{ t.footer.github }}
+          </a>
+        </div>
+      </div>
     </div>
   </div>
 </template>

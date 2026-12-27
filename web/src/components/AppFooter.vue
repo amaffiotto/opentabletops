@@ -1,0 +1,52 @@
+<script setup lang="ts">
+import { computed } from 'vue';
+import { useI18n } from '../i18n';
+import { buildBugReportMailto } from '../utils/bugReport';
+
+const props = withDefaults(
+  defineProps<{
+    context?: string;
+  }>(),
+  {
+    context: 'home',
+  },
+);
+
+const { t } = useI18n();
+
+const bugMailto = computed(() =>
+  buildBugReportMailto(t.value.footer.bugSubject, t.value.footer.bugBody(props.context)),
+);
+</script>
+
+<template>
+  <footer
+    class="w-full max-w-[860px] mx-auto mt-6 pt-3 border-t border-white/[0.06] flex flex-wrap items-center justify-center gap-x-5 gap-y-1.5 text-xs text-white/45"
+  >
+    <span>
+      {{ t.footer.madeByPrefix }}<strong class="font-semibold text-white/70">Andrea Maffiotto</strong>{{ t.footer.madeBySuffix }}
+    </span>
+    <a
+      href="https://github.com/Ninazza"
+      target="_blank"
+      rel="noopener noreferrer"
+      class="hover:text-white/80 transition-colors"
+    >
+      {{ t.footer.artworkBy }}
+    </a>
+    <a
+      :href="bugMailto"
+      class="hover:text-white/80 underline underline-offset-2 transition-colors"
+    >
+      {{ t.footer.reportBug }}
+    </a>
+    <a
+      href="https://github.com/amaffiotto/opentabletops"
+      target="_blank"
+      rel="noopener noreferrer"
+      class="hover:text-white/80 transition-colors"
+    >
+      {{ t.footer.github }}
+    </a>
+  </footer>
+</template>

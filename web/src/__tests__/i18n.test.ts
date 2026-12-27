@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { translateErrorMessage } from '../i18n';
+import { buildBugReportMailto } from '../utils/bugReport';
 
 describe('error message translation', () => {
   it('translates dynamic Scala 40 engine and room errors into English while preserving Italian', () => {
@@ -18,5 +19,13 @@ describe('error message translation', () => {
     expect(translateErrorMessage('La partita è già in corso.', 'en')).toBe(
       'The match is already in progress.',
     );
+  });
+
+  it('builds a properly encoded mailto link to info@amaffiotto.dev for bug reports', () => {
+    const url = buildBugReportMailto('[Bug] opentabletops.com', 'Line 1\nLine 2');
+    expect(url.startsWith('mailto:info@amaffiotto.dev?')).toBe(true);
+    expect(url).toContain('subject=%5BBug%5D%20opentabletops.com');
+    expect(url).toContain('body=Line%201%0ALine%202');
+    expect(url).not.toContain('+');
   });
 });
