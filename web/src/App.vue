@@ -73,10 +73,26 @@ const isNotFound = ref(
   typeof window !== 'undefined' ? !isKnownAppPath(window.location.pathname) : false,
 );
 
+const DEFAULT_TITLE = 'OpenTableTops — Scala 40 online gratis con gli amici';
+
+/** Updates robots meta and document title so SPA 404 routes are never indexed as soft 404s. */
+function syncSeoMeta(notFound: boolean): void {
+  if (typeof document === 'undefined') {
+    return;
+  }
+  document.title = notFound ? '404 — OpenTableTops' : DEFAULT_TITLE;
+  const robotsMeta = document.querySelector('meta[name="robots"]');
+  if (robotsMeta) {
+    robotsMeta.setAttribute('content', notFound ? 'noindex, nofollow' : 'index, follow');
+  }
+}
+
 /** Updates the 404 flag when browser history navigation changes `location.pathname`. */
 function handlePopState(): void {
   isNotFound.value = !isKnownAppPath(window.location.pathname);
 }
+
+watch(isNotFound, (notFound) => syncSeoMeta(notFound), { immediate: true });
 
 if (typeof window !== 'undefined') {
   window.addEventListener('popstate', handlePopState);

@@ -76,4 +76,26 @@ describe('public brand, avatar, and SVG card assets', () => {
       expect(Array.from(bytes.subarray(0, 8))).toEqual(PNG_SIGNATURE);
     }
   });
+
+  it('ships SEO crawler files, 1200x630 og-image, and index.html structured metadata', () => {
+    const robotsPath = resolve(process.cwd(), 'public', 'robots.txt');
+    const sitemapPath = resolve(process.cwd(), 'public', 'sitemap.xml');
+    const ogPath = resolve(process.cwd(), 'public', 'og-image.png');
+    const indexPath = resolve(process.cwd(), 'index.html');
+
+    expect(readFileSync(robotsPath, 'utf-8')).toContain(
+      'Sitemap: https://opentabletops.com/sitemap.xml',
+    );
+    expect(readFileSync(sitemapPath, 'utf-8')).toContain('<loc>https://opentabletops.com/</loc>');
+
+    const ogBytes = readFileSync(ogPath);
+    expect(Array.from(ogBytes.subarray(0, 8))).toEqual(PNG_SIGNATURE);
+    expect(ogBytes.readUInt32BE(16)).toBe(1200);
+    expect(ogBytes.readUInt32BE(20)).toBe(630);
+
+    const html = readFileSync(indexPath, 'utf-8');
+    expect(html).toContain('<link rel="canonical" href="https://opentabletops.com/" />');
+    expect(html).toContain('property="og:image" content="https://opentabletops.com/og-image.png"');
+    expect(html).toContain('application/ld+json');
+  });
 });
