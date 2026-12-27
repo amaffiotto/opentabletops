@@ -4,6 +4,7 @@ import { translateErrorMessage, useI18n } from '../i18n';
 import type { BlackjackAction, BlackjackHandView, BlackjackSeatView, BlackjackView } from '../types/blackjack';
 import type { Card } from '../types/scala40';
 import { resolveAvatarSrc } from '../utils/avatars';
+import { evaluateBlackjackCards, type BlackjackCardScore } from '../utils/blackjackScore';
 import {
   playCardDrawSound,
   playCardFlipSound,
@@ -42,9 +43,16 @@ const betInput = ref(Math.min(25, Math.max(1, props.view.settings.starting_balan
 const animating = ref(false);
 const revealHoleCard = ref(false);
 const revealedDealerCount = ref(2);
+const scoredDealerCount = ref(0);
 const showOutcome = ref(false);
+const settledHandCounts = ref<Record<string, number>>({});
+const frozenSeatStats = ref<
+  Record<string, { balance: number; wins: number; losses: number; pushes: number }>
+>({});
 
 const timers: Array<ReturnType<typeof setTimeout>> = [];
+const handTimers: Array<ReturnType<typeof setTimeout>> = [];
+const pendingHandTargets = new Map<string, number>();
 
 const mySeat = computed(
   () => props.view.seats.find((s) => s.id === props.myPeerId) ?? props.view.seats[0] ?? null,
@@ -80,7 +88,7 @@ const targetProgressPct = computed(() => {
   if (!target || !mySeat.value) {
     return 0;
   }
-  return Math.max(0, Math.min(100, Math.round((mySeat.value.balance / target) * 100)));
+  return Math.max(0, Math.min(100, Math.round((displayedSeatBalance(mySeat.value) / target) * 100)));
 });
 
 const displayError = computed(() =>
@@ -95,7 +103,7 @@ const displayedDealerCards = computed<Array<{ card: Card | null; faceDown: boole
   if (current.dealer_hole_hidden) {
     return [
       { card: current.dealer_cards[0] ?? null, faceDown: false, key: `d-0-${current.round_number}` },
-      { card: null, faceDown: true, key: `d-hole-${current.round_number}` },
+      { card: null, faceDown: true, key: `d-1-${current.round_number}` },
     ];
   }
   const maxShow = Math.max(1, Math.min(current.dealer_cards.length, revealedDealerCount.value));
@@ -110,45 +118,42 @@ const displayedDealerCards = computed<Array<{ card: Card | null; faceDown: boole
   return out;
 });
 
-const displayedDealerScore = computed(() => {
+const displayedDealerScoreCount = computed(() => {
   const current = props.view;
   if (current.dealer_cards.length === 0) {
+    return 0;
+  }
+  if (current.dealer_hole_hidden) {
+    return Math.min(1, scoredDealerCount.value);
+  }
+  return Math.min(current.dealer_cards.length, scoredDealerCount.value);
+});
+
+const displayedDealerEval = computed<BlackjackCardScore | null>(() => {
+  const current = props.view;
+  const visibleCount = displayedDealerScoreCount.value;
+  if (visibleCount <= 0 || current.dealer_cards.length === 0) {
     return null;
   }
-  if (current.dealer_hole_hidden || !revealHoleCard.value) {
-    const up = current.dealer_cards[0];
-    if (!up || up.kind.type !== 'standard') {
-      return null;
-    }
-    const r = up.kind.rank;
-    if (r === 'ace') {
-      return '11';
-    }
-    if (r === 'jack' || r === 'queen' || r === 'king' || r === 'ten') {
-      return '10';
-    }
-    const map: Record<string, string> = {
-      two: '2',
-      three: '3',
-      four: '4',
-      five: '5',
-      six: '6',
-      seven: '7',
-      eight: '8',
-      nine: '9',
-    };
-    return map[r] ?? null;
+  const allowNaturalBj = visibleCount === 2 && !current.dealer_hole_hidden && revealHoleCard.value;
+  return evaluateBlackjackCards(current.dealer_cards.slice(0, visibleCount), allowNaturalBj);
+});
+
+const displayedDealerScore = computed(() => {
+  const score = displayedDealerEval.value;
+  if (!score) {
+    return null;
   }
-  if (!showOutcome.value && revealedDealerCount.value < current.dealer_cards.length) {
-    return '…';
+  if (displayedDealerScoreCount.value === 1) {
+    return String(score.total);
   }
-  if (current.dealer_is_blackjack) {
+  if (score.isBlackjack) {
     return t.value.blackjack.bjBadge;
   }
-  if (current.dealer_is_bust) {
-    return `${current.dealer_total} • ${t.value.blackjack.bustBadge}`;
+  if (score.isBust) {
+    return `${score.total} • ${t.value.blackjack.bustBadge}`;
   }
-  return `${current.dealer_is_soft ? t.value.blackjack.softPrefix : ''}${current.dealer_total}`;
+  return `${score.isSoft ? t.value.blackjack.softPrefix : ''}${score.total}`;
 });
 
 const roundBanner = computed(() => {
@@ -186,21 +191,86 @@ const standings = computed(() =>
 );
 
 watch(
+  () => props.view,
+  (nextView) => {
+    if (nextView.phase !== 'round_over') {
+      const snapshot: Record<
+        string,
+        { balance: number; wins: number; losses: number; pushes: number }
+      > = {};
+      for (const seat of nextView.seats) {
+        snapshot[seat.id] = {
+          balance: seat.balance,
+          wins: seat.wins,
+          losses: seat.losses,
+          pushes: seat.pushes,
+        };
+      }
+      frozenSeatStats.value = snapshot;
+    }
+
+    if (nextView.phase === 'betting') {
+      clearHandTimers();
+      settledHandCounts.value = {};
+      return;
+    }
+
+    for (const seat of nextView.seats) {
+      seat.hands.forEach((hand, hIdx) => {
+        const key = handKey(seat.id, hIdx);
+        const currentSettled = settledHandCounts.value[key] ?? 0;
+        const targetCount = hand.cards.length;
+        if (targetCount < currentSettled) {
+          pendingHandTargets.delete(key);
+          settledHandCounts.value = {
+            ...settledHandCounts.value,
+            [key]: targetCount,
+          };
+          return;
+        }
+        if (targetCount > currentSettled && pendingHandTargets.get(key) !== targetCount) {
+          pendingHandTargets.set(key, targetCount);
+          const delayMs = currentSettled === 0 && targetCount >= 2 ? 620 : 480;
+          handTimers.push(
+            setTimeout(() => {
+              if (pendingHandTargets.get(key) === targetCount) {
+                pendingHandTargets.delete(key);
+              }
+              settledHandCounts.value = {
+                ...settledHandCounts.value,
+                [key]: Math.max(settledHandCounts.value[key] ?? 0, targetCount),
+              };
+            }, delayMs),
+          );
+        }
+      });
+    }
+  },
+  { immediate: true },
+);
+
+watch(
   () => [props.view.round_number, props.view.phase] as const,
   ([round, phase], prev) => {
     const prevRound = prev?.[0] ?? 0;
     const prevPhase = prev?.[1] ?? 'betting';
     if (phase === 'round_over' && prevPhase !== 'round_over' && props.view.dealer_cards.length > 0) {
-      runDealerRevealAnimation(props.view);
+      runDealerRevealAnimation(props.view, round !== prevRound);
       return;
     }
-    if (phase === 'player_turn' && round !== prevRound) {
+    if ((phase === 'player_turn' || phase === 'insurance') && round !== prevRound) {
       clearTimers();
       showOutcome.value = false;
       revealHoleCard.value = false;
       revealedDealerCount.value = 2;
+      scoredDealerCount.value = 0;
       playCardDrawSound();
       animating.value = true;
+      timers.push(
+        setTimeout(() => {
+          scoredDealerCount.value = 1;
+        }, 480),
+      );
       timers.push(
         setTimeout(() => {
           animating.value = false;
@@ -214,6 +284,7 @@ watch(
       showOutcome.value = false;
       revealHoleCard.value = false;
       revealedDealerCount.value = 0;
+      scoredDealerCount.value = 0;
     }
   },
   { immediate: true },
@@ -230,6 +301,7 @@ watch(
 
 onBeforeUnmount(() => {
   clearTimers();
+  clearHandTimers();
 });
 
 /** Cancels any pending dealer reveal or deal timers cleanly. */
@@ -242,39 +314,81 @@ function clearTimers(): void {
   }
 }
 
-/** Runs the 3D hole-card flip and sequential dealer card reveal. */
-function runDealerRevealAnimation(next: BlackjackView): void {
+/** Cancels pending per-hand player card landing timers cleanly. */
+function clearHandTimers(): void {
+  while (handTimers.length > 0) {
+    const id = handTimers.pop();
+    if (id) {
+      clearTimeout(id);
+    }
+  }
+  pendingHandTargets.clear();
+}
+
+/** Returns the stable tracking key for one seat hand in the active round. */
+function handKey(seatId: string, handIdx: number): string {
+  return `${seatId}:${props.view.round_number}:${handIdx}`;
+}
+
+/** Runs the 3D hole-card flip and sequential dealer card reveal synced with score updates. */
+function runDealerRevealAnimation(next: BlackjackView, isFreshRound: boolean): void {
   clearTimers();
+  const flipStart = isFreshRound ? 680 : 500;
   animating.value = true;
   showOutcome.value = false;
   revealHoleCard.value = false;
   revealedDealerCount.value = Math.min(2, next.dealer_cards.length);
+  scoredDealerCount.value = isFreshRound ? 0 : 1;
 
-  timers.push(
-    setTimeout(() => {
-      revealHoleCard.value = true;
-      playCardFlipSound();
-    }, 420),
-  );
-
-  const extra = Math.max(0, next.dealer_cards.length - 2);
-  for (let i = 0; i < extra; i++) {
-    const count = 3 + i;
+  if (isFreshRound) {
     timers.push(
       setTimeout(() => {
-        revealedDealerCount.value = count;
-        playCardDrawSound();
-      }, 920 + i * 540),
+        scoredDealerCount.value = 1;
+      }, 480),
     );
   }
 
   timers.push(
     setTimeout(() => {
+      revealHoleCard.value = true;
+      playCardFlipSound();
+    }, flipStart),
+  );
+
+  timers.push(
+    setTimeout(() => {
+      scoredDealerCount.value = Math.min(2, next.dealer_cards.length);
+    }, flipStart + 500),
+  );
+
+  const extra = Math.max(0, next.dealer_cards.length - 2);
+  for (let i = 0; i < extra; i++) {
+    const count = 3 + i;
+    const dealAt = flipStart + 640 + i * 620;
+    timers.push(
+      setTimeout(() => {
+        revealedDealerCount.value = count;
+        playCardDrawSound();
+      }, dealAt),
+    );
+    timers.push(
+      setTimeout(() => {
+        scoredDealerCount.value = count;
+      }, dealAt + 480),
+    );
+  }
+
+  const outcomeAt =
+    extra === 0 ? flipStart + 620 : flipStart + 640 + (extra - 1) * 620 + 560;
+
+  timers.push(
+    setTimeout(() => {
       revealedDealerCount.value = next.dealer_cards.length;
+      scoredDealerCount.value = next.dealer_cards.length;
       showOutcome.value = true;
       animating.value = false;
       playOutcomeSound(next);
-    }, 980 + extra * 540),
+    }, outcomeAt),
   );
 }
 
@@ -345,15 +459,50 @@ function sendAction(action: BlackjackAction): void {
   emit('action', action);
 }
 
-/** Formats a hand total pill concisely. */
-function formatHandScore(hand: BlackjackHandView): string {
-  if (hand.is_blackjack) {
+/** Evaluates only the player cards that have finished their deal animation. */
+function evaluateSettledHand(
+  seatId: string,
+  handIdx: number,
+  hand: BlackjackHandView,
+): BlackjackCardScore | null {
+  const settledCount = Math.min(hand.cards.length, settledHandCounts.value[handKey(seatId, handIdx)] ?? 0);
+  if (settledCount <= 0) {
+    return null;
+  }
+  const allowNaturalBj = settledCount === hand.cards.length && hand.is_blackjack;
+  return evaluateBlackjackCards(hand.cards.slice(0, settledCount), allowNaturalBj);
+}
+
+/** Formats a settled hand score pill concisely. */
+function formatScorePill(score: BlackjackCardScore | null): string {
+  if (!score) {
+    return '0';
+  }
+  if (score.isBlackjack) {
     return t.value.blackjack.bjBadge;
   }
-  if (hand.is_bust) {
-    return `${hand.total} • ${t.value.blackjack.bustBadge}`;
+  if (score.isBust) {
+    return `${score.total} • ${t.value.blackjack.bustBadge}`;
   }
-  return `${hand.is_soft ? t.value.blackjack.softPrefix : ''}${hand.total}`;
+  return `${score.isSoft ? t.value.blackjack.softPrefix : ''}${score.total}`;
+}
+
+/** Returns the seat balance frozen until the dealer reveal completes. */
+function displayedSeatBalance(seat: BlackjackSeatView): number {
+  const frozen = frozenSeatStats.value[seat.id];
+  if (props.view.phase === 'round_over' && !showOutcome.value && frozen) {
+    return frozen.balance;
+  }
+  return seat.balance;
+}
+
+/** Returns the seat W/L/P record frozen until the dealer reveal completes. */
+function displayedSeatRecord(seat: BlackjackSeatView): string {
+  const frozen = frozenSeatStats.value[seat.id];
+  if (props.view.phase === 'round_over' && !showOutcome.value && frozen) {
+    return t.value.blackjack.sessionRecord(frozen.wins, frozen.losses, frozen.pushes);
+  }
+  return t.value.blackjack.sessionRecord(seat.wins, seat.losses, seat.pushes);
 }
 
 /** Returns outcome pill text and color classes once dealer reveal settles. */
@@ -405,7 +554,7 @@ function isSeatActive(seat: BlackjackSeatView, seatIdx: number): boolean {
           :title="t.blackjack.virtualNote"
         >
           <UiIcon name="chips" :size="14" class="text-[#92c55d]" />
-          <span>{{ (mySeat?.balance ?? 0).toLocaleString() }}</span>
+          <span>{{ mySeat ? displayedSeatBalance(mySeat).toLocaleString() : '0' }}</span>
         </span>
         <div
           v-if="view.settings.winning_target"
@@ -422,7 +571,7 @@ function isSeatActive(seat: BlackjackSeatView, seatIdx: number): boolean {
           v-if="mySeat"
           class="hidden md:inline text-[11px] font-semibold text-white/45 tabular-nums"
         >
-          {{ t.blackjack.sessionRecord(mySeat.wins, mySeat.losses, mySeat.pushes) }}
+          {{ displayedSeatRecord(mySeat) }}
         </span>
         <span class="hidden sm:flex items-center gap-1 text-[11px] font-semibold text-white/45 tabular-nums">
           <UiIcon name="layers" :size="13" class="text-white/45" />
@@ -468,7 +617,7 @@ function isSeatActive(seat: BlackjackSeatView, seatIdx: number): boolean {
             :key="entry.key"
             :card="entry.card"
             :face-down="entry.faceDown"
-            :delay-ms="idx * 140"
+            :delay-ms="idx < 2 ? idx * 140 : 0"
           />
         </div>
         <div
@@ -479,16 +628,17 @@ function isSeatActive(seat: BlackjackSeatView, seatIdx: number): boolean {
         </div>
 
         <span
-          v-if="displayedDealerScore"
+          v-if="displayedDealerCards.length > 0"
           :class="[
-            'px-3 py-0.5 rounded-md border text-xs font-extrabold tabular-nums shadow',
+            'px-3 py-0.5 rounded-md border text-xs font-extrabold tabular-nums shadow transition-opacity duration-150',
+            displayedDealerScore ? 'opacity-100' : 'opacity-0',
             scorePillTone(
-              Boolean(showOutcome && view.dealer_is_blackjack),
-              Boolean(showOutcome && view.dealer_is_bust),
+              Boolean(displayedDealerEval?.isBlackjack),
+              Boolean(displayedDealerEval?.isBust),
             ),
           ]"
         >
-          {{ displayedDealerScore }}
+          {{ displayedDealerScore ?? '0' }}
         </span>
       </div>
 
@@ -541,7 +691,7 @@ function isSeatActive(seat: BlackjackSeatView, seatIdx: number): boolean {
               </span>
             </span>
             <span class="text-[10px] font-extrabold text-[#a9da78] tabular-nums">
-              {{ seat.balance.toLocaleString() }}
+              {{ displayedSeatBalance(seat).toLocaleString() }}
             </span>
           </div>
 
@@ -561,11 +711,15 @@ function isSeatActive(seat: BlackjackSeatView, seatIdx: number): boolean {
             >
               <span
                 :class="[
-                  'px-3 py-0.5 rounded-md border text-xs font-extrabold tabular-nums shadow',
-                  scorePillTone(hand.is_blackjack, hand.is_bust),
+                  'px-3 py-0.5 rounded-md border text-xs font-extrabold tabular-nums shadow transition-opacity duration-150',
+                  evaluateSettledHand(seat.id, hIdx, hand) ? 'opacity-100' : 'invisible',
+                  scorePillTone(
+                    Boolean(evaluateSettledHand(seat.id, hIdx, hand)?.isBlackjack),
+                    Boolean(evaluateSettledHand(seat.id, hIdx, hand)?.isBust),
+                  ),
                 ]"
               >
-                {{ formatHandScore(hand) }}
+                {{ formatScorePill(evaluateSettledHand(seat.id, hIdx, hand)) }}
               </span>
 
               <div
@@ -581,7 +735,7 @@ function isSeatActive(seat: BlackjackSeatView, seatIdx: number): boolean {
                   :key="`${card.id}-${cIdx}`"
                   :card="card"
                   :compact="view.seats.length > 1 || seat.hands.length > 1"
-                  :delay-ms="cIdx * 140"
+                  :delay-ms="cIdx < 2 ? cIdx * 140 : 0"
                 />
 
                 <div
