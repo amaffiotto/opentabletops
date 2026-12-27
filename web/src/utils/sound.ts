@@ -207,6 +207,16 @@ export function playChatSound(): void {
   playSoftTap(ctx, 0, 580, 740, 0.055, 0.028, 'sine');
 }
 
+/** Plays a gentle double ping reminding a player to discard after inactivity. */
+export function playReminderChime(): void {
+  const ctx = getAudioContext();
+  if (!ctx) {
+    return;
+  }
+  playSoftTap(ctx, 0, 523.25, 523.25, 0.14, 0.08, 'sine');
+  playSoftTap(ctx, 0.18, 523.25, 493.88, 0.18, 0.08, 'triangle');
+}
+
 /** Plays a short double low beep indicating a blocked or invalid action. */
 export function playErrorBeep(): void {
   const ctx = getAudioContext();

@@ -4,6 +4,7 @@ import { useI18n } from '../i18n';
 import type { Card } from '../types/scala40';
 import { formatCardShort, sortHand, type HandSortMode } from '../utils/cards';
 import { evaluateSelectionPoints } from '../utils/meldPoints';
+import { findBestOpening } from '../utils/scala40Solver';
 import PlayingCard from './PlayingCard.vue';
 
 const props = defineProps<{
@@ -22,6 +23,7 @@ const emit = defineEmits<{
   toggleCard: [cardId: number];
   clearSelection: [];
   stageGroup: [];
+  stageOpeningSuggestion: [groups: number[][]];
   clearStagedGroups: [];
   confirmOpen: [];
   playMeld: [];
@@ -93,6 +95,10 @@ const stagedCardGroups = computed(() =>
 
 const selectionEval = computed(() =>
   evaluateSelectionPoints(selectedCards.value, stagedCardGroups.value),
+);
+
+const openingSuggestion = computed(() =>
+  !props.hasOpened ? findBestOpening(props.hand) : null,
 );
 
 const showValueBar = computed(
@@ -326,6 +332,23 @@ function handleCardClick(card: Card): void {
       class="text-[11px] sm:text-xs bg-[#3a311f] border border-[#e5a93c]/50 text-[#f3d18c] rounded-md px-2.5 py-1.5"
     >
       {{ t.game.mustUseJokerBanner }}
+    </div>
+
+    <div
+      v-if="openingSuggestion && !hasOpened"
+      class="flex flex-wrap items-center justify-between gap-2 bg-[#1f3318] border border-[#81b64c]/65 rounded-md px-2.5 py-1.5 text-[11px] sm:text-xs"
+    >
+      <span class="font-bold text-[#d7f0ba] tabular-nums">
+        ✓ {{ t.game.canOpenNotice(openingSuggestion.totalPoints) }}
+      </span>
+      <button
+        v-if="canPlay && stagedGroups.length === 0"
+        type="button"
+        class="btn-play px-2.5 py-1 rounded text-[11px] font-extrabold cursor-pointer whitespace-nowrap"
+        @click="emit('stageOpeningSuggestion', openingSuggestion.groups)"
+      >
+        {{ t.game.stageSuggestedOpening }}
+      </button>
     </div>
 
     <div

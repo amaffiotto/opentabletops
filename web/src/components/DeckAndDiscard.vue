@@ -61,7 +61,7 @@ function handleDiscardClick(): void {
 </script>
 
 <template>
-  <div class="flex items-center justify-center gap-8 py-1">
+  <div class="shrink-0 w-full flex items-center justify-center gap-8 pt-1.5 pb-0.5">
     <div class="flex flex-col items-center gap-1.5">
       <div
         :class="[

@@ -1,20 +1,29 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { translateErrorMessage, useI18n } from '../i18n';
+import type { GameType } from '../network/protocol';
 import AvatarSelector from './AvatarSelector.vue';
 import HowToPlayPanel from './HowToPlayPanel.vue';
 
-const props = defineProps<{
-  inviteRoomCode: string | null;
-  initialName: string;
-  initialAvatar: string;
-  connecting: boolean;
-  onlineEnabled: boolean;
-  errorMessage: string | null;
-}>();
+const props = withDefaults(
+  defineProps<{
+    gameType?: GameType;
+    inviteRoomCode: string | null;
+    initialName: string;
+    initialAvatar: string;
+    connecting: boolean;
+    onlineEnabled: boolean;
+    errorMessage: string | null;
+  }>(),
+  {
+    gameType: 'scala40',
+  },
+);
 
 const emit = defineEmits<{
   createRoom: [name: string, avatar: string];
+  playLocalBots: [name: string, avatar: string];
+  playSoloBlackjack: [name: string, avatar: string];
   joinRoom: [roomCode: string, name: string, avatar: string];
   clearInvite: [];
   openRules: [];
@@ -37,16 +46,26 @@ const isJoinAction = computed(() => Boolean(props.inviteRoomCode) || activeTab.v
 const primaryDisabled = computed(
   () =>
     props.connecting ||
-    !props.onlineEnabled ||
-    (!props.inviteRoomCode && activeTab.value === 'join' && normalizedManualCode.value.length !== 4),
+    (props.onlineEnabled &&
+      !props.inviteRoomCode &&
+      activeTab.value === 'join' &&
+      normalizedManualCode.value.length !== 4),
 );
 
 const displayError = computed(() =>
   props.errorMessage ? translateErrorMessage(props.errorMessage, locale.value) : null,
 );
 
-/** Handles the primary action button: join an invite/code room or create a new room. */
+/** Handles the primary action button: join an invite/code room, create online, or start solo/bots. */
 function handlePrimarySubmit(): void {
+  if (!props.onlineEnabled) {
+    if (props.gameType === 'blackjack') {
+      emit('playSoloBlackjack', cleanName.value, avatar.value);
+      return;
+    }
+    emit('playLocalBots', cleanName.value, avatar.value);
+    return;
+  }
   if (props.inviteRoomCode) {
     emit('joinRoom', props.inviteRoomCode, cleanName.value, avatar.value);
     return;
@@ -71,7 +90,13 @@ function handlePrimarySubmit(): void {
         class="home-logo object-contain select-none"
       />
       <h1 class="font-display home-title font-bold text-white tracking-tight mt-1">
-        {{ inviteRoomCode ? t.lobby.invitedTitle : t.lobby.homeTitle }}
+        {{
+          inviteRoomCode
+            ? t.lobby.invitedTitle
+            : gameType === 'blackjack'
+              ? t.lobby.bjHomeTitle
+              : t.lobby.homeTitle
+        }}
       </h1>
       <p
         :class="[
@@ -82,6 +107,9 @@ function handlePrimarySubmit(): void {
         <template v-if="inviteRoomCode">
           {{ t.lobby.invitedPrefix }}
           <strong class="text-white font-bold">{{ inviteRoomCode }}</strong>.
+        </template>
+        <template v-else-if="gameType === 'blackjack'">
+          {{ t.lobby.bjHomeSubtitle }}
         </template>
         <template v-else>
           {{ t.lobby.homeSubtitle }}
@@ -190,9 +218,9 @@ function handlePrimarySubmit(): void {
 
         <p
           v-if="!onlineEnabled"
-          class="text-xs text-amber-200 bg-amber-950/50 border border-amber-500/40 rounded-lg px-2.5 py-1.5"
+          class="text-xs text-sky-200 bg-sky-950/45 border border-sky-500/35 rounded-lg px-2.5 py-1.5"
         >
-          {{ t.lobby.offlineNotice }}
+          {{ t.lobby.localBotsNotice }}
         </p>
 
         <button
@@ -201,14 +229,61 @@ function handlePrimarySubmit(): void {
           class="btn-play home-cta-btn w-full py-2.5 sm:py-3 rounded-lg text-sm sm:text-base font-extrabold cursor-pointer"
         >
           <template v-if="connecting">{{ t.lobby.connecting }}</template>
+          <template v-else-if="!onlineEnabled && gameType === 'blackjack'">{{ t.lobby.bjSoloBtn }}</template>
+          <template v-else-if="!onlineEnabled">{{ t.lobby.playVsBots }}</template>
           <template v-else-if="isJoinAction">{{ t.lobby.joinRoom }}</template>
           <template v-else>{{ t.lobby.createRoom }}</template>
+        </button>
+
+        <button
+          v-if="onlineEnabled && gameType === 'blackjack' && !inviteRoomCode"
+          type="button"
+          class="btn-secondary w-full py-2 rounded-lg text-xs sm:text-sm font-bold cursor-pointer"
+          @click="emit('playSoloBlackjack', cleanName, avatar)"
+        >
+          {{ t.lobby.bjSoloBtn }}
         </button>
       </form>
     </div>
 
     <div class="home-area-howto bg-[#1c1a17] border border-[#34312d] rounded-xl home-panel-body flex flex-col justify-between">
-      <HowToPlayPanel @open-rules="emit('openRules')" />
+      <div
+        v-if="gameType === 'blackjack'"
+        class="flex flex-col justify-between h-full gap-3"
+      >
+        <div class="bj-table-felt rounded-lg p-3.5 sm:p-4 border border-white/[0.06] space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-extrabold text-[#4ade80] tracking-wider uppercase">
+              {{ t.rail.blackjack }}
+            </span>
+            <span class="px-2 py-0.5 rounded-full bg-[#00e701]/15 border border-[#00e701]/40 text-[10px] font-bold text-[#86efac]">
+              3:2
+            </span>
+          </div>
+          <ul class="space-y-1.5 text-xs text-white/80">
+            <li class="flex items-center gap-2">
+              <span class="w-1.5 h-1.5 rounded-full bg-[#00e701]" />
+              {{ t.lobby.bjFeaturePayout }}
+            </li>
+            <li class="flex items-center gap-2">
+              <span class="w-1.5 h-1.5 rounded-full bg-[#38bdf8]" />
+              {{ t.lobby.bjFeatureDealer }}
+            </li>
+            <li class="flex items-center gap-2">
+              <span class="w-1.5 h-1.5 rounded-full bg-[#818cf8]" />
+              {{ t.lobby.bjFeatureActions }}
+            </li>
+            <li class="flex items-center gap-2">
+              <span class="w-1.5 h-1.5 rounded-full bg-[#eab308]" />
+              {{ t.lobby.bjFeatureChips }}
+            </li>
+          </ul>
+        </div>
+        <p class="text-[11px] text-white/45 text-center">
+          {{ t.blackjack.virtualNote }}
+        </p>
+      </div>
+      <HowToPlayPanel v-else @open-rules="emit('openRules')" />
     </div>
   </div>
 </template>

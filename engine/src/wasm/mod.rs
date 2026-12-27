@@ -1,8 +1,9 @@
-//! Thin wasm-bindgen adapter exposing the Scala 40 engine to the browser Host.
+//! Thin wasm-bindgen adapters exposing the Scala 40 and Blackjack engines to the browser.
 
 use wasm_bindgen::prelude::*;
 
 use crate::core::PlayerInfo;
+use crate::games::blackjack::{BlackjackAction, BlackjackGame, BlackjackSettings};
 use crate::games::scala40::{GameAction, MatchSettings, Scala40Game};
 
 /// Browser-callable wrapper around the authoritative `Scala40Game` engine.
@@ -40,6 +41,47 @@ impl WasmScala40Engine {
     }
 
     /// Returns the JSON-encoded filtered `PlayerView` safe to transmit to `player_id`.
+    pub fn view_for(&self, player_id: &str) -> Result<String, JsValue> {
+        let view = self.game.view_for(player_id).map_err(to_js_error)?;
+        serde_json::to_string(&view).map_err(to_js_error)
+    }
+}
+
+/// Browser-callable wrapper around the multiplayer `BlackjackGame` engine.
+#[wasm_bindgen]
+pub struct WasmBlackjackEngine {
+    game: BlackjackGame,
+}
+
+#[wasm_bindgen]
+impl WasmBlackjackEngine {
+    /// Creates a new 1–4 player Blackjack table from JSON players, seed, and optional settings.
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        players_json: &str,
+        seed: u64,
+        settings_json: Option<String>,
+    ) -> Result<WasmBlackjackEngine, JsValue> {
+        let players: Vec<PlayerInfo> = serde_json::from_str(players_json).map_err(to_js_error)?;
+        let settings: BlackjackSettings = match settings_json {
+            Some(raw) if !raw.trim().is_empty() => {
+                serde_json::from_str(&raw).map_err(to_js_error)?
+            }
+            _ => BlackjackSettings::default(),
+        };
+        let game = BlackjackGame::new(players, seed, settings).map_err(to_js_error)?;
+        Ok(Self { game })
+    }
+
+    /// Applies a JSON-encoded `BlackjackAction` submitted by `player_id`.
+    pub fn apply_action(&mut self, player_id: &str, action_json: &str) -> Result<(), JsValue> {
+        let action: BlackjackAction = serde_json::from_str(action_json).map_err(to_js_error)?;
+        self.game
+            .apply_action(player_id, action)
+            .map_err(to_js_error)
+    }
+
+    /// Returns the JSON-encoded client-safe `BlackjackView` for `player_id`.
     pub fn view_for(&self, player_id: &str) -> Result<String, JsValue> {
         let view = self.game.view_for(player_id).map_err(to_js_error)?;
         serde_json::to_string(&view).map_err(to_js_error)

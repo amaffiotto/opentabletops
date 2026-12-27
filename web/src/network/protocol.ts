@@ -1,8 +1,14 @@
 /** Strict protocol types shared between signaling WebSocket and WebRTC P2P data channels. */
 
+import type { BlackjackAction, BlackjackSettings, BlackjackView } from '../types/blackjack';
 import type { GameAction, MatchSettings, PlayerView } from '../types/scala40';
 
-export type PeerTransport = 'host' | 'p2p' | 'relay';
+export type GameType = 'scala40' | 'blackjack';
+
+/** Maximum character count allowed in a single room chat message. */
+export const MAX_CHAT_LENGTH = 160;
+
+export type PeerTransport = 'host' | 'p2p' | 'relay' | 'bot';
 export type PresenceStatus = 'online' | 'away' | 'offline';
 export type RematchVote = 'accepted' | 'declined';
 
@@ -20,6 +26,7 @@ export interface LobbyPlayer {
   name: string;
   avatar: string;
   is_host: boolean;
+  is_bot?: boolean;
   transport: PeerTransport;
 }
 
@@ -30,6 +37,8 @@ export type WireMessage =
       host_id: string;
       players: LobbyPlayer[];
       settings: MatchSettings;
+      game_type?: GameType;
+      blackjack_settings?: BlackjackSettings;
     }
   | {
       type: 'profile_update';
@@ -84,6 +93,15 @@ export type WireMessage =
       type: 'game_action';
       player_id: string;
       action: GameAction;
+    }
+  | {
+      type: 'blackjack_view';
+      view: BlackjackView;
+    }
+  | {
+      type: 'blackjack_action';
+      player_id: string;
+      action: BlackjackAction;
     }
   | {
       type: 'action_error';

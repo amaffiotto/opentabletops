@@ -53,17 +53,17 @@ function handleMeldAction(meld: Meld, canAttach: boolean, replaceableJokerId: nu
 </script>
 
 <template>
-  <div class="w-full flex-1 min-h-0 overflow-y-auto flex flex-col items-center justify-center py-1 gap-2">
+  <div class="melds-scroll w-full flex-1 min-h-0 overflow-y-auto overscroll-contain flex flex-col items-center px-1 sm:px-2">
     <p
       v-if="hasAttachTarget || hasJokerTarget"
-      class="shrink-0 px-3 py-1 rounded-full bg-black/45 border border-[#81b64c]/60 text-[11px] sm:text-xs font-bold text-[#d7f0ba] text-center shadow"
+      class="sticky top-0 z-30 shrink-0 mt-1 mb-1 px-3 py-1 rounded-full bg-[#15241b]/95 border border-[#81b64c]/60 text-[11px] sm:text-xs font-bold text-[#d7f0ba] text-center shadow"
     >
       {{ hasAttachTarget ? t.game.attachHint : t.game.swapJokerHint }}
     </p>
 
     <div
       v-if="meldStates.length > 0"
-      class="flex flex-wrap gap-x-3.5 gap-y-4 sm:gap-x-5 sm:gap-y-4 justify-center items-start px-2 py-3"
+      class="my-auto w-full flex flex-wrap gap-x-2.5 gap-y-3.5 sm:gap-x-4 sm:gap-y-4 justify-center items-start px-1 pt-3.5 pb-2"
     >
       <div
         v-for="{ meld, canAttach, replaceableJokerId } in meldStates"

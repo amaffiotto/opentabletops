@@ -1,29 +1,42 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { translateErrorMessage, useI18n } from '../i18n';
-import type { LobbyPlayer, PresenceStatus } from '../network/protocol';
+import type { GameType, LobbyPlayer, PresenceStatus } from '../network/protocol';
+import type { BlackjackSettings } from '../types/blackjack';
 import type { MatchSettings } from '../types/scala40';
 import { resolveAvatarSrc } from '../utils/avatars';
 import AvatarSelector from './AvatarSelector.vue';
 
-const MAX_SLOTS = 4;
 const LIMIT_OPTIONS: Array<number | null> = [null, 101, 201];
+const BJ_BALANCE_PRESETS = [500, 1000, 2500, 5000] as const;
+const BJ_TARGET_PRESETS: Array<number | null> = [null, 2000, 5000, 10000];
 
-const props = defineProps<{
-  roomCode: string;
-  players: LobbyPlayer[];
-  myPeerId: string;
-  myAvatar: string;
-  isHost: boolean;
-  matchSettings: MatchSettings;
-  presenceByPlayerId: Record<string, PresenceStatus>;
-  errorMessage: string | null;
-}>();
+const props = withDefaults(
+  defineProps<{
+    roomCode: string;
+    gameType?: GameType;
+    players: LobbyPlayer[];
+    myPeerId: string;
+    myAvatar: string;
+    isHost: boolean;
+    matchSettings: MatchSettings;
+    blackjackSettings?: BlackjackSettings;
+    presenceByPlayerId: Record<string, PresenceStatus>;
+    errorMessage: string | null;
+  }>(),
+  {
+    gameType: 'scala40',
+    blackjackSettings: () => ({ starting_balance: 1000, winning_target: null }),
+  },
+);
 
 const emit = defineEmits<{
   startMatch: [];
   updateAvatar: [avatarId: string];
   updateSettings: [partial: Partial<MatchSettings>];
+  updateBlackjackSettings: [partial: Partial<BlackjackSettings>];
+  addBot: [];
+  removeBot: [botId: string];
   leaveRoom: [];
 }>();
 
@@ -31,9 +44,15 @@ const { locale, t } = useI18n();
 const copied = ref(false);
 const editingAvatar = ref(false);
 
+const isBlackjack = computed(() => props.gameType === 'blackjack');
+const maxSlots = computed(() => (isBlackjack.value ? 3 : 4));
+const isLocalBotRoom = computed(() => props.roomCode === 'BOTS');
+const isLocalSoloRoom = computed(() => props.roomCode === 'SOLO');
 const inviteUrl = computed(() => `${window.location.origin}/?room=${props.roomCode}`);
-const emptySlots = computed(() => Math.max(0, MAX_SLOTS - props.players.length));
-const canStart = computed(() => props.isHost && props.players.length >= 2);
+const emptySlots = computed(() => Math.max(0, maxSlots.value - props.players.length));
+const canStart = computed(
+  () => props.isHost && (isBlackjack.value ? props.players.length >= 1 : props.players.length >= 2),
+);
 const canNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
 const displayError = computed(() =>
@@ -98,6 +117,23 @@ function toggleScoring(event: Event): void {
 function selectPointLimit(limit: number | null): void {
   emit('updateSettings', { point_limit: limit });
 }
+
+/** Updates the Blackjack starting chip balance from a preset or manual input. */
+function setBjStartingBalance(amount: number): void {
+  const clean = Math.max(10, Math.min(1_000_000, Math.floor(Number(amount) || 1000)));
+  emit('updateBlackjackSettings', { starting_balance: clean });
+}
+
+/** Updates the optional Blackjack winning chip target (`null` disables it). */
+function setBjTarget(target: number | null): void {
+  if (target === null) {
+    emit('updateBlackjackSettings', { winning_target: null });
+    return;
+  }
+  const minTarget = props.blackjackSettings.starting_balance + 1;
+  const clean = Math.max(minTarget, Math.min(10_000_000, Math.floor(Number(target) || minTarget)));
+  emit('updateBlackjackSettings', { winning_target: clean });
+}
 </script>
 
 <template>
@@ -105,7 +141,7 @@ function selectPointLimit(limit: number | null): void {
     <section class="p-4 sm:p-5 border-b md:border-b-0 md:border-r border-[#3a3733] flex flex-col gap-3.5 sm:gap-4">
       <div class="flex items-center justify-between">
         <h2 class="font-display text-lg font-bold text-white tracking-tight">
-          {{ t.waiting.players(players.length, MAX_SLOTS) }}
+          {{ t.waiting.players(players.length, maxSlots) }}
         </h2>
         <button
           type="button"
@@ -161,6 +197,7 @@ function selectPointLimit(limit: number | null): void {
               </p>
               <p class="text-xs text-white/50 mt-0.5">
                 <template v-if="player.is_host">{{ t.waiting.organizer }}</template>
+                <template v-else-if="player.is_bot">{{ t.waiting.botLabel }}</template>
                 <template v-else-if="player.transport === 'p2p'">{{ t.waiting.directP2p }}</template>
                 <template v-else>{{ t.waiting.connected }}</template>
               </p>
@@ -173,63 +210,191 @@ function selectPointLimit(limit: number | null): void {
           >
             {{ t.waiting.hostBadge }}
           </span>
+          <div v-else-if="player.is_bot" class="flex items-center gap-1.5 shrink-0">
+            <span class="text-[11px] font-semibold px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-200">
+              {{ t.waiting.botBadge }}
+            </span>
+            <button
+              v-if="isHost"
+              type="button"
+              :title="t.waiting.removeBot"
+              :aria-label="t.waiting.removeBot"
+              class="w-6 h-6 rounded-md bg-white/5 hover:bg-red-500/25 text-white/60 hover:text-red-200 text-sm font-bold leading-none flex items-center justify-center cursor-pointer transition-colors"
+              @click="emit('removeBot', player.id)"
+            >
+              ×
+            </button>
+          </div>
         </li>
 
         <li
           v-for="slot in emptySlots"
           :key="`empty-${slot}`"
-          class="flex items-center gap-3 px-3 py-2 rounded-xl border border-dashed border-white/15 bg-black/10"
+          class="flex items-center justify-between gap-3 px-3 py-2 rounded-xl border border-dashed border-white/15 bg-black/10"
         >
-          <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-lg bg-[#302e2b]/70 shrink-0" />
-          <span class="text-sm text-white/35">{{ t.waiting.openSeat }}</span>
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-lg bg-[#302e2b]/70 shrink-0" />
+            <span class="text-sm text-white/35">{{ t.waiting.openSeat }}</span>
+          </div>
+          <button
+            v-if="isHost && !isBlackjack && slot === 1"
+            type="button"
+            class="btn-secondary px-2.5 py-1 rounded-md text-xs font-bold text-[#a9da78] hover:text-white cursor-pointer shrink-0"
+            @click="emit('addBot')"
+          >
+            {{ t.waiting.addBot }}
+          </button>
         </li>
       </ul>
     </section>
 
     <section class="p-4 sm:p-5 flex flex-col justify-between gap-3.5 sm:gap-4 bg-[#23211e]">
       <div class="space-y-3">
-        <div>
+        <div v-if="isLocalSoloRoom">
           <h1 class="text-lg font-extrabold text-white tracking-tight">
-            {{ t.waiting.inviteHeading }}
+            {{ t.waiting.bjSoloRoomTitle }}
           </h1>
           <p class="text-xs text-white/60 mt-1">
-            {{ t.waiting.inviteSubtitle }}
+            {{ t.waiting.bjSoloRoomSubtitle }}
           </p>
         </div>
 
-        <div class="p-3 rounded-xl bg-[#2c2a27] border border-[#3f3c37] space-y-2">
-          <div class="flex items-center justify-between text-xs">
-            <span class="text-white/55">{{ t.waiting.roomCode }}</span>
-            <span class="font-extrabold text-base tracking-widest text-white tabular-nums">
-              {{ roomCode }}
-            </span>
-          </div>
-          <div class="text-xs text-white/65 truncate bg-[#1f1d1b] rounded-md px-2.5 py-2 border border-white/5">
-            {{ inviteUrl }}
-          </div>
-          <div class="flex gap-2">
-            <button
-              v-if="canNativeShare"
-              type="button"
-              class="btn-play flex-1 py-2 rounded-lg text-sm font-bold cursor-pointer"
-              @click="shareInviteLink"
-            >
-              {{ t.waiting.shareLink }}
-            </button>
-            <button
-              type="button"
-              :class="[
-                'btn-secondary py-2 rounded-lg text-sm font-bold cursor-pointer',
-                canNativeShare ? 'px-3.5' : 'w-full',
-              ]"
-              @click="copyInviteLink"
-            >
-              {{ copied ? t.waiting.copied : canNativeShare ? t.waiting.copy : t.waiting.copyInvite }}
-            </button>
-          </div>
+        <div v-else-if="isLocalBotRoom">
+          <h1 class="text-lg font-extrabold text-white tracking-tight">
+            {{ t.waiting.localRoomTitle }}
+          </h1>
+          <p class="text-xs text-white/60 mt-1">
+            {{ t.waiting.localRoomSubtitle }}
+          </p>
         </div>
 
-        <div class="p-3 rounded-xl bg-[#2c2a27] border border-[#3f3c37] space-y-2">
+        <template v-else>
+          <div>
+            <h1 class="text-lg font-extrabold text-white tracking-tight">
+              {{ t.waiting.inviteHeading }}
+            </h1>
+            <p class="text-xs text-white/60 mt-1">
+              {{ t.waiting.inviteSubtitle }}
+            </p>
+          </div>
+
+          <div class="p-3 rounded-xl bg-[#2c2a27] border border-[#3f3c37] space-y-2">
+            <div class="flex items-center justify-between text-xs">
+              <span class="text-white/55">{{ t.waiting.roomCode }}</span>
+              <span class="font-extrabold text-base tracking-widest text-white tabular-nums">
+                {{ roomCode }}
+              </span>
+            </div>
+            <div class="text-xs text-white/65 truncate bg-[#1f1d1b] rounded-md px-2.5 py-2 border border-white/5">
+              {{ inviteUrl }}
+            </div>
+            <div class="flex gap-2">
+              <button
+                v-if="canNativeShare"
+                type="button"
+                class="btn-play flex-1 py-2 rounded-lg text-sm font-bold cursor-pointer"
+                @click="shareInviteLink"
+              >
+                {{ t.waiting.shareLink }}
+              </button>
+              <button
+                type="button"
+                :class="[
+                  'btn-secondary py-2 rounded-lg text-sm font-bold cursor-pointer',
+                  canNativeShare ? 'px-3.5' : 'w-full',
+                ]"
+                @click="copyInviteLink"
+              >
+                {{ copied ? t.waiting.copied : canNativeShare ? t.waiting.copy : t.waiting.copyInvite }}
+              </button>
+            </div>
+          </div>
+        </template>
+
+        <div
+          v-if="isBlackjack"
+          class="p-3 rounded-xl bg-[#161c26] border border-white/[0.08] space-y-2.5"
+        >
+          <h3 class="text-xs font-extrabold text-[#4ade80] tracking-tight">
+            {{ t.waiting.bjSettingsHeading }}
+          </h3>
+
+          <template v-if="isHost">
+            <div class="space-y-1.5">
+              <label for="bj-start-input" class="block text-[11px] font-semibold text-white/70">
+                {{ t.waiting.bjStartingLabel }}
+              </label>
+              <div class="flex flex-wrap gap-1">
+                <button
+                  v-for="preset in BJ_BALANCE_PRESETS"
+                  :key="preset"
+                  type="button"
+                  :class="[
+                    'px-2 py-1 rounded text-[11px] font-bold tabular-nums cursor-pointer transition-colors',
+                    blackjackSettings.starting_balance === preset
+                      ? 'bg-[#00e701] text-[#052408]'
+                      : 'bg-[#0f151e] text-white/70 hover:text-white',
+                  ]"
+                  @click="setBjStartingBalance(preset)"
+                >
+                  {{ preset.toLocaleString() }}
+                </button>
+              </div>
+              <input
+                id="bj-start-input"
+                type="number"
+                min="10"
+                max="1000000"
+                :value="blackjackSettings.starting_balance"
+                class="w-full px-2.5 py-1.5 rounded-lg bg-[#0f151e] border border-white/10 focus:border-[#00e701] focus:outline-none text-base sm:text-xs font-bold text-white tabular-nums"
+                @change="setBjStartingBalance(Number(($event.target as HTMLInputElement).value))"
+              />
+            </div>
+
+            <div class="space-y-1.5 pt-2 border-t border-white/[0.06]">
+              <label for="bj-target-input" class="block text-[11px] font-semibold text-white/70">
+                {{ t.waiting.bjTargetLabel }}
+              </label>
+              <div class="flex flex-wrap gap-1">
+                <button
+                  v-for="target in BJ_TARGET_PRESETS"
+                  :key="String(target)"
+                  type="button"
+                  :class="[
+                    'px-2 py-1 rounded text-[11px] font-bold tabular-nums cursor-pointer transition-colors',
+                    blackjackSettings.winning_target === target
+                      ? 'bg-[#eab308] text-[#1a1405]'
+                      : 'bg-[#0f151e] text-white/70 hover:text-white',
+                  ]"
+                  @click="setBjTarget(target)"
+                >
+                  {{ target === null ? t.waiting.bjTargetNone : target.toLocaleString() }}
+                </button>
+              </div>
+              <input
+                v-if="blackjackSettings.winning_target !== null"
+                id="bj-target-input"
+                type="number"
+                :min="blackjackSettings.starting_balance + 1"
+                max="10000000"
+                :value="blackjackSettings.winning_target"
+                class="w-full px-2.5 py-1.5 rounded-lg bg-[#0f151e] border border-white/10 focus:border-[#eab308] focus:outline-none text-base sm:text-xs font-bold text-white tabular-nums"
+                @change="setBjTarget(Number(($event.target as HTMLInputElement).value))"
+              />
+            </div>
+          </template>
+
+          <div v-else class="space-y-1 text-xs text-white/80 tabular-nums">
+            <p>{{ t.waiting.bjSummaryStart(blackjackSettings.starting_balance) }}</p>
+            <p class="text-[#fde047]">{{ t.waiting.bjSummaryTarget(blackjackSettings.winning_target) }}</p>
+          </div>
+
+          <p class="text-[11px] text-white/45 leading-snug">
+            {{ t.waiting.bjNoPersistNote }}
+          </p>
+        </div>
+
+        <div v-else class="p-3 rounded-xl bg-[#2c2a27] border border-[#3f3c37] space-y-2">
           <div class="flex items-center justify-between gap-2">
             <h3 class="text-xs font-extrabold text-white tracking-tight">
               {{ t.waiting.settingsHeading }}
@@ -294,7 +459,7 @@ function selectPointLimit(limit: number | null): void {
           </div>
         </div>
 
-        <div class="text-xs text-white/55 space-y-1">
+        <div v-if="!isBlackjack" class="text-xs text-white/55 space-y-1">
           <p>{{ t.waiting.tipOpen }}</p>
           <p>{{ t.waiting.tipWin }}</p>
           <p>{{ t.waiting.tipDeck }}</p>
@@ -316,7 +481,7 @@ function selectPointLimit(limit: number | null): void {
             class="btn-play w-full py-2.5 sm:py-3 rounded-lg text-sm sm:text-base font-extrabold cursor-pointer"
             @click="emit('startMatch')"
           >
-            {{ t.waiting.startMatch }}
+            {{ isBlackjack ? t.waiting.bjStartMatch : t.waiting.startMatch }}
           </button>
           <p v-if="!canStart" class="text-center text-xs text-white/50">
             {{ t.waiting.needTwoPlayers }}

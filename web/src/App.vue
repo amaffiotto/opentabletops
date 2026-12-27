@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import AppFooter from './components/AppFooter.vue';
+import BlackjackTable from './components/BlackjackTable.vue';
 import ChatPanel from './components/ChatPanel.vue';
 import DeckAndDiscard from './components/DeckAndDiscard.vue';
 import DrawnCardOverlay from './components/DrawnCardOverlay.vue';
@@ -28,6 +29,7 @@ import {
   playErrorBeep,
   playLossSound,
   playMeldSound,
+  playReminderChime,
   playSelectTick,
   playTurnChime,
   playWinSound,
@@ -41,11 +43,17 @@ const {
   isMyTurn,
   hasDirectP2p,
   createOnlineRoom,
+  createLocalBotRoom,
+  createLocalBlackjackRoom,
+  addBotPlayer,
+  removeBotPlayer,
   joinOnlineRoom,
   updateMatchSettings,
+  updateBlackjackSettings,
   updateLobbyAvatar,
   startOnlineMatch,
   dispatchAction,
+  dispatchBlackjackAction,
   voteRematch,
   sendChatMessage,
   setChatOpen,
@@ -58,11 +66,95 @@ const {
 
 const selectedIds = ref<number[]>([]);
 const stagedGroups = ref<number[][]>([]);
+const activeGame = ref<'scala40' | 'blackjack'>('scala40');
 const rulesOpen = ref(false);
 const leaveModalOpen = ref(false);
 const legalOpen = ref(false);
 const legalTab = ref<LegalTab>('privacy');
 const soundMuted = ref(isSoundMuted());
+const discardReminderVisible = ref(false);
+const DISCARD_IDLE_MS = 20_000;
+let pendingGameSwitch: 'scala40' | 'blackjack' | null = null;
+let discardIdleTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** Switches between Scala 40 and Blackjack, confirming forfeit if a Scala 40 hand is live. */
+function handleSelectGame(game: 'scala40' | 'blackjack'): void {
+  if (activeGame.value === game) {
+    return;
+  }
+  if (
+    state.mode === 'online-game' &&
+    activeGame.value === 'scala40' &&
+    state.view &&
+    state.view.phase !== 'game_over'
+  ) {
+    pendingGameSwitch = game;
+    leaveModalOpen.value = true;
+    return;
+  }
+  if (state.mode !== 'idle') {
+    leaveTable();
+  }
+  activeGame.value = game;
+  state.gameType = game;
+  resetDiscardIdleTimer();
+}
+
+/** Returns true when the 20-second discard inactivity reminder should run. */
+function shouldTrackDiscardIdle(): boolean {
+  return (
+    activeGame.value === 'scala40' &&
+    inMatch.value &&
+    isMyTurn.value &&
+    state.view?.phase === 'play'
+  );
+}
+
+/** Clears and optionally restarts the 20-second inactivity discard reminder timer. */
+function resetDiscardIdleTimer(): void {
+  discardReminderVisible.value = false;
+  if (discardIdleTimer) {
+    clearTimeout(discardIdleTimer);
+    discardIdleTimer = null;
+  }
+  if (!shouldTrackDiscardIdle()) {
+    return;
+  }
+  discardIdleTimer = setTimeout(() => {
+    discardIdleTimer = null;
+    if (shouldTrackDiscardIdle()) {
+      discardReminderVisible.value = true;
+      playReminderChime();
+    }
+  }, DISCARD_IDLE_MS);
+}
+
+/** Handles global interaction events to reset the discard inactivity timer. */
+function handleUserActivity(): void {
+  if (shouldTrackDiscardIdle()) {
+    resetDiscardIdleTimer();
+  }
+}
+
+/** Handles keyboard shortcuts (`C` toggles the chat sidebar, `Esc` closes it). */
+function handleGlobalKeydown(event: KeyboardEvent): void {
+  if (event.key === 'Escape' && state.chatOpen) {
+    setChatOpen(false);
+    return;
+  }
+  if (event.ctrlKey || event.metaKey || event.altKey) {
+    return;
+  }
+  if ((event.key === 'c' || event.key === 'C') && canUseChat.value) {
+    const target = event.target as HTMLElement | null;
+    const tag = target?.tagName?.toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) {
+      return;
+    }
+    event.preventDefault();
+    setChatOpen(!state.chatOpen);
+  }
+}
 
 /** Opens the bilingual Privacy Policy / Terms of Service modal on the requested tab. */
 function openLegal(tab: LegalTab): void {
@@ -96,6 +188,10 @@ watch(isNotFound, (notFound) => syncSeoMeta(notFound), { immediate: true });
 
 if (typeof window !== 'undefined') {
   window.addEventListener('popstate', handlePopState);
+  window.addEventListener('pointerdown', handleUserActivity, { passive: true });
+  window.addEventListener('touchstart', handleUserActivity, { passive: true });
+  window.addEventListener('keydown', handleUserActivity, { passive: true });
+  window.addEventListener('keydown', handleGlobalKeydown);
 }
 
 const alertMessage = ref<string | null>(null);
@@ -113,6 +209,12 @@ let prevIsMyTurn = false;
 let prevPhase: string | null = null;
 
 const inMatch = computed(() => state.mode === 'online-game');
+const canUseChat = computed(
+  () => state.mode !== 'idle' && state.roomCode !== 'SOLO' && state.roomCode !== 'BOTS',
+);
+const inBlackjackMatch = computed(
+  () => state.mode === 'online-game' && state.gameType === 'blackjack' && state.blackjackView !== null,
+);
 
 const footerContext = computed(() => {
   const viewport =
@@ -265,12 +367,36 @@ watch(
   },
 );
 
+watch(
+  () => state.gameType,
+  (nextGame) => {
+    if (activeGame.value !== nextGame) {
+      activeGame.value = nextGame;
+    }
+  },
+);
+
+watch(
+  [activeGame, inMatch, isMyTurn, () => state.view?.phase, () => state.view?.current_turn_player_id],
+  () => {
+    resetDiscardIdleTimer();
+  },
+);
+
 onBeforeUnmount(() => {
   if (typeof window !== 'undefined') {
     window.removeEventListener('popstate', handlePopState);
+    window.removeEventListener('pointerdown', handleUserActivity);
+    window.removeEventListener('touchstart', handleUserActivity);
+    window.removeEventListener('keydown', handleUserActivity);
+    window.removeEventListener('keydown', handleGlobalKeydown);
   }
   clearDrawAnimation();
   hideTurnBanner();
+  if (discardIdleTimer) {
+    clearTimeout(discardIdleTimer);
+    discardIdleTimer = null;
+  }
   if (alertTimer) {
     clearTimeout(alertTimer);
   }
@@ -385,23 +511,35 @@ function triggerRejection(reason: string): void {
 
 /** Handles clicking the logo or Exit button: asks confirmation with forfeit if a hand is live. */
 function handleRequestHome(): void {
-  if (state.mode === 'online-game' && state.view && state.view.phase !== 'game_over') {
+  if (state.mode === 'online-game' && state.gameType === 'scala40' && state.view && state.view.phase !== 'game_over') {
+    pendingGameSwitch = null;
     leaveModalOpen.value = true;
     return;
   }
   leaveTable();
 }
 
+/** Creates an online room for whichever game tab is currently selected. */
+function handleCreateRoom(name: string, avatar: string): void {
+  void createOnlineRoom(name, avatar, activeGame.value);
+}
+
 /** Forfeits the current hand while remaining in the room to see the streak and Play Again. */
 function handleForfeitStay(): void {
+  pendingGameSwitch = null;
   leaveModalOpen.value = false;
   forfeitAndStay();
 }
 
-/** Forfeits the current hand and returns to the home lobby. */
+/** Forfeits the current hand and returns to the home lobby (or completes a pending game switch). */
 async function handleForfeitLeave(): Promise<void> {
+  const nextGame = pendingGameSwitch;
+  pendingGameSwitch = null;
   leaveModalOpen.value = false;
   await forfeitAndLeave();
+  if (nextGame) {
+    activeGame.value = nextGame;
+  }
 }
 
 /** Toggles global subtle sound effects mute state. */
@@ -466,6 +604,13 @@ function stageOpeningGroup(): void {
   }
   playSelectTick();
   stagedGroups.value = [...stagedGroups.value, [...selectedIds.value]];
+  selectedIds.value = [];
+}
+
+/** Stages an automatically detected >= 40 opening combination in one click. */
+function applySuggestedOpening(groups: number[][]): void {
+  playSelectTick();
+  stagedGroups.value = groups.map((group) => [...group]);
   selectedIds.value = [];
 }
 
@@ -570,12 +715,14 @@ function handleRematchVote(status: 'accepted' | 'declined' | 'cancel'): void {
     ]"
   >
     <LeftRail
+      :active-game="activeGame"
       :in-room-or-game="state.mode !== 'idle'"
       :room-code="state.roomCode"
       :has-direct-p2p="hasDirectP2p"
       :sound-muted="soundMuted"
       :chat-open="state.chatOpen"
       :unread-chat-count="state.unreadChatCount"
+      @select-game="handleSelectGame"
       @request-home="handleRequestHome"
       @open-rules="rulesOpen = true"
       @toggle-mute="handleToggleMute"
@@ -583,6 +730,21 @@ function handleRematchVote(status: 'accepted' | 'declined' | 'cancel'): void {
     />
 
     <main
+      v-if="inBlackjackMatch && state.blackjackView"
+      class="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden"
+    >
+      <BlackjackTable
+        :view="state.blackjackView"
+        :my-peer-id="state.myPeerId"
+        :is-host="state.role === 'host'"
+        :error-message="state.errorMessage"
+        @action="dispatchBlackjackAction"
+        @leave="leaveTable"
+      />
+    </main>
+
+    <main
+      v-else
       :class="[
         'flex-1 min-w-0 flex flex-col',
         inMatch
@@ -596,13 +758,16 @@ function handleRematchVote(status: 'accepted' | 'declined' | 'cancel'): void {
       >
         <LobbyEntry
           v-if="state.mode === 'idle'"
+          :game-type="activeGame"
           :invite-room-code="state.inviteRoomCode"
           :initial-name="state.myName"
           :initial-avatar="state.myAvatar"
           :connecting="state.connecting"
           :online-enabled="state.onlineEnabled"
           :error-message="state.errorMessage"
-          @create-room="createOnlineRoom"
+          @create-room="handleCreateRoom"
+          @play-local-bots="createLocalBotRoom"
+          @play-solo-blackjack="createLocalBlackjackRoom"
           @join-room="joinOnlineRoom"
           @clear-invite="clearInviteCode"
           @open-rules="rulesOpen = true"
@@ -611,16 +776,21 @@ function handleRematchVote(status: 'accepted' | 'declined' | 'cancel'): void {
         <WaitingRoom
           v-else-if="state.mode === 'online-lobby' && state.roomCode"
           :room-code="state.roomCode"
+          :game-type="state.gameType"
           :players="state.lobbyPlayers"
           :my-peer-id="state.myPeerId"
           :my-avatar="state.myAvatar"
           :is-host="state.role === 'host'"
           :match-settings="state.matchSettings"
+          :blackjack-settings="state.blackjackSettings"
           :presence-by-player-id="state.presenceByPlayerId"
           :error-message="state.errorMessage"
           @start-match="startOnlineMatch"
           @update-avatar="updateLobbyAvatar"
           @update-settings="updateMatchSettings"
+          @update-blackjack-settings="updateBlackjackSettings"
+          @add-bot="addBotPlayer"
+          @remove-bot="removeBotPlayer"
           @leave-room="leaveTable"
         />
       </div>
@@ -674,6 +844,24 @@ function handleRematchVote(status: 'accepted' | 'declined' | 'cancel'): void {
             :title="t.game.yourTurnBanner"
             :subtitle="t.game.drawBannerSub"
           />
+
+          <button
+            v-if="discardReminderVisible"
+            type="button"
+            class="absolute top-3 left-1/2 -translate-x-1/2 z-40 max-w-[92%] px-4 py-2 rounded-xl bg-[#3b2d12]/95 border-2 border-[#f0b429] text-[#fef3c7] shadow-2xl text-center cursor-pointer animate-bj-pop"
+            @click="resetDiscardIdleTimer"
+          >
+            <span class="block text-xs sm:text-sm font-extrabold">
+              ⏰ {{ t.game.discardReminderTitle }}
+            </span>
+            <span class="block text-[11px] sm:text-xs text-[#fde68a] mt-0.5">
+              {{
+                state.view.must_use_joker_id !== null
+                  ? t.game.discardReminderJokerHint
+                  : t.game.discardReminderHint
+              }}
+            </span>
+          </button>
 
           <TableMelds
             :melds="state.view.table_melds"
@@ -737,6 +925,7 @@ function handleRematchVote(status: 'accepted' | 'declined' | 'cancel'): void {
             @toggle-card="toggleCardSelection"
             @clear-selection="selectedIds = []"
             @stage-group="stageOpeningGroup"
+            @stage-opening-suggestion="applySuggestedOpening"
             @clear-staged-groups="stagedGroups = []"
             @confirm-open="confirmOpen"
             @play-meld="handlePlayMeld"
@@ -749,17 +938,19 @@ function handleRematchVote(status: 'accepted' | 'declined' | 'cancel'): void {
     </main>
 
     <ChatPanel
-      v-if="state.mode !== 'idle'"
+      v-if="canUseChat"
       :open="state.chatOpen"
       :messages="state.chatMessages"
       :my-peer-id="state.myPeerId"
+      :unread-count="state.unreadChatCount"
       @send="sendChatMessage"
+      @toggle="setChatOpen(!state.chatOpen)"
       @close="setChatOpen(false)"
     />
 
     <LeaveConfirmModal
       :open="leaveModalOpen"
-      @cancel="leaveModalOpen = false"
+      @cancel="pendingGameSwitch = null; leaveModalOpen = false"
       @forfeit-stay="handleForfeitStay"
       @forfeit-leave="handleForfeitLeave"
     />

@@ -1,16 +1,20 @@
 import { computed, reactive } from 'vue';
-import initWasm, { WasmScala40Engine } from '../wasm/opentabletop_engine';
+import initWasm, { WasmBlackjackEngine, WasmScala40Engine } from '../wasm/opentabletop_engine';
 import { P2PRoomClient } from '../network/p2pRoom';
-import type {
-  ChatMessage,
-  LobbyPlayer,
-  PeerTransport,
-  PresenceStatus,
-  RematchVote,
-  WireMessage,
+import {
+  MAX_CHAT_LENGTH,
+  type ChatMessage,
+  type GameType,
+  type LobbyPlayer,
+  type PeerTransport,
+  type PresenceStatus,
+  type RematchVote,
+  type WireMessage,
 } from '../network/protocol';
+import type { BlackjackAction, BlackjackSettings, BlackjackView } from '../types/blackjack';
 import type { GameAction, MatchSettings, PlayerInfo, PlayerView } from '../types/scala40';
-import { DEFAULT_AVATAR_ID } from '../utils/avatars';
+import { AVATAR_CATALOG, DEFAULT_AVATAR_ID } from '../utils/avatars';
+import { chooseBotAction } from '../utils/scala40Bot';
 import {
   clearPersistedRoomSession,
   isRoomClaimedByAnotherTab,
@@ -30,11 +34,12 @@ const SIGNALING_WS_URL = (import.meta.env.VITE_SIGNALING_WS_URL as string | unde
 const NAME_STORAGE_KEY = 'opentabletop_player_name';
 const AVATAR_STORAGE_KEY = 'opentabletop_player_avatar';
 const PEER_ID_STORAGE_KEY = 'opentabletop_peer_id';
-const MAX_CHAT_MESSAGES = 80;
-const MAX_CHAT_LENGTH = 200;
-const CHAT_RATE_LIMIT_MS = 300;
+const MAX_CHAT_MESSAGES = 60;
+const CHAT_RATE_LIMIT_MS = 1_000;
 const HEARTBEAT_INTERVAL_MS = 15_000;
 const STALE_PEER_MS = 40_000;
+const BOT_STEP_DELAY_MS = 650;
+const BOT_NAMES = ['Bot Sofia', 'Bot Marco', 'Bot Luca', 'Bot Elena'] as const;
 
 export type AppMode = 'idle' | 'online-lobby' | 'online-game';
 export type PlayerRole = 'host' | 'guest';
@@ -51,7 +56,9 @@ interface StoreState {
   myName: string;
   myAvatar: string;
   lobbyPlayers: LobbyPlayer[];
+  gameType: GameType;
   matchSettings: MatchSettings;
+  blackjackSettings: BlackjackSettings;
   presenceByPlayerId: Record<string, PresenceStatus>;
   rematchVotes: Record<string, RematchVote>;
   chatMessages: ChatMessage[];
@@ -59,16 +66,20 @@ interface StoreState {
   chatOpen: boolean;
   activeViewerId: string;
   view: PlayerView | null;
+  blackjackView: BlackjackView | null;
   errorMessage: string | null;
   hostNotice: string | null;
 }
 
 let engineInstance: WasmScala40Engine | null = null;
+let bjEngineInstance: WasmBlackjackEngine | null = null;
 let wasmInitPromise: Promise<void> | null = null;
 let roomClient: P2PRoomClient | null = null;
 let currentMatchJournal: PersistedMatchJournal | null = null;
 let resumeAttempted = false;
 let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+let botTurnTimer: ReturnType<typeof setTimeout> | null = null;
+let botCounter = 0;
 let visibilityBound = false;
 
 const seatIdByTransportPeerId = new Map<string, string>();
@@ -88,7 +99,9 @@ const state = reactive<StoreState>({
   myName: safeStorageGet(localStorage, NAME_STORAGE_KEY) ?? '',
   myAvatar: safeStorageGet(localStorage, AVATAR_STORAGE_KEY) ?? DEFAULT_AVATAR_ID,
   lobbyPlayers: [],
+  gameType: 'scala40',
   matchSettings: { scoring_enabled: true, point_limit: null },
+  blackjackSettings: { starting_balance: 1000, winning_target: null },
   presenceByPlayerId: {},
   rematchVotes: {},
   chatMessages: [],
@@ -96,6 +109,7 @@ const state = reactive<StoreState>({
   chatOpen: false,
   activeViewerId: '',
   view: null,
+  blackjackView: null,
   errorMessage: null,
   hostNotice: null,
 });
@@ -275,7 +289,7 @@ function pruneStalePeerPresence(): void {
   const now = Date.now();
   let changed = false;
   for (const player of state.lobbyPlayers) {
-    if (player.is_host) {
+    if (player.is_host || player.is_bot) {
       continue;
     }
     const lastSeen = lastHeartbeatBySeat.get(player.id) ?? 0;
@@ -334,9 +348,234 @@ function resolveTransportPeerId(seatId: string): string {
   return transportPeerIdBySeatId.get(seatId) ?? seatId;
 }
 
+/** Returns true when `playerId` belongs to an automated bot seated in the current room. */
+function isBotPlayer(playerId: string): boolean {
+  return state.lobbyPlayers.some((p) => p.id === playerId && Boolean(p.is_bot));
+}
+
+/** Cancels any pending bot turn timer safely. */
+function clearBotTimer(): void {
+  if (botTurnTimer) {
+    clearTimeout(botTurnTimer);
+    botTurnTimer = null;
+  }
+}
+
+/** Picks an unused display name and avatar for a newly added bot player. */
+function buildBotProfile(): { id: string; name: string; avatar: string } {
+  botCounter += 1;
+  const usedNames = new Set(state.lobbyPlayers.map((p) => p.name));
+  const usedAvatars = new Set(state.lobbyPlayers.map((p) => p.avatar));
+  const name = BOT_NAMES.find((candidate) => !usedNames.has(candidate)) ?? `Bot ${botCounter}`;
+  const avatar =
+    AVATAR_CATALOG.find((entry) => !usedAvatars.has(entry.id))?.id ?? DEFAULT_AVATAR_ID;
+  return { id: `bot-${botCounter}-${Date.now().toString(36)}`, name, avatar };
+}
+
+/** Adds an automated bot to the current lobby (Host only, max 4 players). */
+function addBotPlayer(): void {
+  if (state.role !== 'host' || state.mode !== 'online-lobby' || state.lobbyPlayers.length >= 4) {
+    return;
+  }
+  const profile = buildBotProfile();
+  state.lobbyPlayers.push({
+    id: profile.id,
+    name: profile.name,
+    avatar: profile.avatar,
+    is_host: false,
+    is_bot: true,
+    transport: 'bot',
+  });
+  setPresenceStatus(profile.id, 'online');
+  broadcastLobbySync();
+  broadcastPresenceSync();
+  persistCurrentSession();
+}
+
+/** Removes an automated bot from the current lobby (Host only). */
+function removeBotPlayer(botId: string): void {
+  if (state.role !== 'host' || state.mode !== 'online-lobby') {
+    return;
+  }
+  const target = state.lobbyPlayers.find((p) => p.id === botId && p.is_bot);
+  if (!target) {
+    return;
+  }
+  state.lobbyPlayers = state.lobbyPlayers.filter((p) => p.id !== botId);
+  delete state.presenceByPlayerId[botId];
+  broadcastLobbySync();
+  broadcastPresenceSync();
+  persistCurrentSession();
+}
+
+/** Opens an offline local waiting room pre-populated with one bot for instant play. */
+async function createLocalBotRoom(name: string, avatar: string): Promise<void> {
+  clearBotTimer();
+  resetHostMappings();
+  state.errorMessage = null;
+  state.hostNotice = null;
+  state.role = 'host';
+  state.connecting = true;
+  state.chatMessages = [];
+  state.unreadChatCount = 0;
+  state.rematchVotes = {};
+  currentMatchJournal = null;
+  saveLocalProfile(name, avatar);
+
+  try {
+    await ensureWasmInitialized();
+    roomClient?.disconnect();
+    roomClient = null;
+    state.roomCode = 'BOTS';
+    state.inviteRoomCode = null;
+    state.lobbyPlayers = [
+      {
+        id: state.myPeerId,
+        name: state.myName,
+        avatar: state.myAvatar,
+        is_host: true,
+        transport: 'host',
+      },
+    ];
+    state.presenceByPlayerId = { [state.myPeerId]: localVisibilityState() };
+    state.mode = 'online-lobby';
+    state.connecting = false;
+    addBotPlayer();
+  } catch (err: unknown) {
+    state.connecting = false;
+    state.errorMessage = extractErrorMessage(err);
+  }
+}
+
+/** Schedules the next bot action or auto-accepts rematch votes on round end (Host only). */
+function scheduleBotTurnIfNeeded(): void {
+  clearBotTimer();
+  if (state.role !== 'host' || state.mode !== 'online-game' || !engineInstance || !state.view) {
+    return;
+  }
+  if (state.view.phase === 'game_over') {
+    let voted = false;
+    for (const player of state.lobbyPlayers) {
+      if (player.is_bot && state.rematchVotes[player.id] !== 'accepted') {
+        state.rematchVotes[player.id] = 'accepted';
+        voted = true;
+      }
+    }
+    if (voted) {
+      broadcastRematchSync();
+    }
+    return;
+  }
+
+  const activeId = state.view.current_turn_player_id;
+  if (!isBotPlayer(activeId)) {
+    return;
+  }
+  botTurnTimer = setTimeout(() => {
+    botTurnTimer = null;
+    runSingleBotStep(activeId);
+  }, BOT_STEP_DELAY_MS);
+}
+
+/** Executes one greedy action for `botId` on the Host WASM engine with safe fallback. */
+function runSingleBotStep(botId: string): void {
+  if (state.role !== 'host' || state.mode !== 'online-game' || !engineInstance || !state.view) {
+    return;
+  }
+  if (state.view.phase === 'game_over' || state.view.current_turn_player_id !== botId) {
+    return;
+  }
+
+  let botView: PlayerView;
+  try {
+    botView = JSON.parse(engineInstance.view_for(botId)) as PlayerView;
+  } catch {
+    return;
+  }
+
+  const chosen = chooseBotAction(botView);
+  try {
+    engineInstance.apply_action(botId, JSON.stringify(chosen));
+    recordMatchAction(botId, chosen);
+    broadcastAllViews();
+  } catch {
+    runBotFallbackAction(botId, botView);
+  }
+}
+
+/** Applies a guaranteed-legal minimal move if a bot action is unexpectedly rejected. */
+function runBotFallbackAction(botId: string, botView: PlayerView): void {
+  if (!engineInstance) {
+    return;
+  }
+  const fallback: GameAction | null =
+    botView.phase === 'draw'
+      ? { type: 'draw_from_deck' }
+      : botView.my_hand[0]
+        ? { type: 'discard', card_id: botView.my_hand[0].id }
+        : null;
+  if (!fallback) {
+    return;
+  }
+  try {
+    engineInstance.apply_action(botId, JSON.stringify(fallback));
+    recordMatchAction(botId, fallback);
+    broadcastAllViews();
+  } catch {
+    // Avoid infinite retry loops if the engine state is already terminal.
+  }
+}
+
+/** Opens an offline local waiting room for solo Blackjack (chips never persist across sessions). */
+async function createLocalBlackjackRoom(name: string, avatar: string): Promise<void> {
+  clearBotTimer();
+  resetHostMappings();
+  state.errorMessage = null;
+  state.hostNotice = null;
+  state.role = 'host';
+  state.gameType = 'blackjack';
+  state.blackjackSettings = { starting_balance: 1000, winning_target: null };
+  state.connecting = true;
+  state.chatMessages = [];
+  state.unreadChatCount = 0;
+  state.rematchVotes = {};
+  state.blackjackView = null;
+  currentMatchJournal = null;
+  saveLocalProfile(name, avatar);
+
+  try {
+    await ensureWasmInitialized();
+    roomClient?.disconnect();
+    roomClient = null;
+    state.roomCode = 'SOLO';
+    state.inviteRoomCode = null;
+    state.lobbyPlayers = [
+      {
+        id: state.myPeerId,
+        name: state.myName,
+        avatar: state.myAvatar,
+        is_host: true,
+        transport: 'host',
+      },
+    ];
+    state.presenceByPlayerId = { [state.myPeerId]: localVisibilityState() };
+    state.mode = 'online-lobby';
+    state.connecting = false;
+  } catch (err: unknown) {
+    state.connecting = false;
+    state.errorMessage = extractErrorMessage(err);
+  }
+}
+
 /** Saves the current active room snapshot so mobile close/reload restores seamlessly. */
 function persistCurrentSession(): void {
-  if (!state.roomCode || state.mode === 'idle') {
+  if (
+    !state.roomCode ||
+    state.roomCode === 'BOTS' ||
+    state.roomCode === 'SOLO' ||
+    state.gameType === 'blackjack' ||
+    state.mode === 'idle'
+  ) {
     return;
   }
   rememberPeerIdForRoom(state.roomCode, state.myPeerId);
@@ -418,8 +657,10 @@ async function resumePersistedSession(session: PersistedRoomSession): Promise<vo
           ];
     setPresenceStatus(session.peerId, localVisibilityState());
     for (const player of state.lobbyPlayers) {
-      if (!player.is_host) {
+      if (!player.is_host && !player.is_bot) {
         state.presenceByPlayerId[player.id] = 'offline';
+      } else if (player.is_bot) {
+        state.presenceByPlayerId[player.id] = 'online';
       }
     }
 
@@ -625,7 +866,7 @@ function handleHostPeerJoined(
     return;
   }
 
-  if (state.mode === 'online-game' && engineInstance) {
+  if (state.mode === 'online-game' && (engineInstance || bjEngineInstance)) {
     const seatId = findReclaimableSeatId(peerId, name);
     if (!seatId) {
       roomClient?.sendToPeer(peerId, {
@@ -650,12 +891,13 @@ function handleHostPeerJoined(
     return;
   }
 
+  const maxPlayers = state.gameType === 'blackjack' ? 3 : 4;
   const existing = state.lobbyPlayers.find((p) => p.id === peerId);
   if (existing) {
     existing.name = name;
     existing.avatar = avatar;
     existing.transport = transport;
-  } else if (state.lobbyPlayers.length < 4) {
+  } else if (state.lobbyPlayers.length < maxPlayers) {
     state.lobbyPlayers.push({
       id: peerId,
       name,
@@ -683,12 +925,18 @@ function sendFullStateToSeat(seatId: string): void {
     host_id: state.myPeerId,
     players: state.lobbyPlayers.map((p) => ({ ...p })),
     settings: { ...state.matchSettings },
+    game_type: state.gameType,
+    blackjack_settings: { ...state.blackjackSettings },
   });
   roomClient.sendToPeer(transportId, {
     type: 'presence_sync',
     statuses: { ...state.presenceByPlayerId },
   });
-  pushViewToSeat(seatId);
+  if (state.gameType === 'blackjack' && bjEngineInstance) {
+    pushBlackjackViewToSeat(seatId);
+  } else {
+    pushViewToSeat(seatId);
+  }
   if (state.view && state.view.phase === 'game_over') {
     roomClient.sendToPeer(transportId, {
       type: 'rematch_sync',
@@ -753,6 +1001,12 @@ function handleGuestWireMessage(message: WireMessage): void {
       state.roomCode = message.room_code;
       state.lobbyPlayers = message.players;
       state.matchSettings = { ...message.settings };
+      if (message.game_type) {
+        state.gameType = message.game_type;
+      }
+      if (message.blackjack_settings) {
+        state.blackjackSettings = { ...message.blackjack_settings };
+      }
       persistCurrentSession();
       return;
     case 'seat_assigned':
@@ -781,6 +1035,7 @@ function handleGuestWireMessage(message: WireMessage): void {
       return;
     case 'player_view': {
       const roundChanged = state.view !== null && state.view.round_number !== message.view.round_number;
+      state.gameType = 'scala40';
       state.view = message.view;
       state.activeViewerId = state.myPeerId;
       state.mode = 'online-game';
@@ -791,6 +1046,13 @@ function handleGuestWireMessage(message: WireMessage): void {
       persistCurrentSession();
       return;
     }
+    case 'blackjack_view':
+      state.gameType = 'blackjack';
+      state.blackjackView = message.view;
+      state.activeViewerId = state.myPeerId;
+      state.mode = 'online-game';
+      state.errorMessage = null;
+      return;
     case 'action_error':
       state.errorMessage = message.message;
       return;
@@ -840,6 +1102,9 @@ function handleHostWireMessage(fromPeerId: string, message: WireMessage): void {
     case 'game_action':
       applyHostAction(seatId, message.action);
       return;
+    case 'blackjack_action':
+      applyHostBlackjackAction(seatId, message.action);
+      return;
     default:
       return;
   }
@@ -856,6 +1121,8 @@ function broadcastLobbySync(): void {
     host_id: state.myPeerId,
     players: state.lobbyPlayers.map((p) => ({ ...p })),
     settings: { ...state.matchSettings },
+    game_type: state.gameType,
+    blackjack_settings: { ...state.blackjackSettings },
   });
 }
 
@@ -896,7 +1163,7 @@ function pushViewToSeat(seatId: string): void {
   }
 }
 
-/** Refreshes the Host's own view and sends filtered views to every seated Guest. */
+/** Refreshes the Host's own view and sends filtered views to every seated human Guest. */
 function broadcastAllViews(): void {
   if (!engineInstance) {
     return;
@@ -906,10 +1173,11 @@ function broadcastAllViews(): void {
   state.activeViewerId = state.myPeerId;
 
   for (const player of state.lobbyPlayers) {
-    if (!player.is_host) {
+    if (!player.is_host && !player.is_bot) {
       pushViewToSeat(player.id);
     }
   }
+  scheduleBotTurnIfNeeded();
 }
 
 /** Sends recent chat history to a single joining or reconnecting seat. */
@@ -1023,8 +1291,58 @@ function applyHostAction(seatId: string, action: GameAction): void {
   }
 }
 
-/** Opens a new online room as Host and enters the waiting room. */
-async function createOnlineRoom(name: string, avatar: string): Promise<void> {
+/** Sends a single seated player's filtered `BlackjackView` from the Host engine. */
+function pushBlackjackViewToSeat(seatId: string): void {
+  if (!bjEngineInstance || !roomClient) {
+    return;
+  }
+  try {
+    const view = JSON.parse(bjEngineInstance.view_for(seatId)) as BlackjackView;
+    const transportId = resolveTransportPeerId(seatId);
+    roomClient.sendToPeer(transportId, { type: 'blackjack_view', view });
+  } catch {
+    // Peer is not seated in this Blackjack table.
+  }
+}
+
+/** Refreshes the Host's Blackjack view and broadcasts tailored views to every human Guest. */
+function broadcastAllBlackjackViews(): void {
+  if (!bjEngineInstance) {
+    return;
+  }
+  state.blackjackView = JSON.parse(bjEngineInstance.view_for(state.myPeerId)) as BlackjackView;
+  state.activeViewerId = state.myPeerId;
+
+  for (const player of state.lobbyPlayers) {
+    if (!player.is_host && !player.is_bot) {
+      pushBlackjackViewToSeat(player.id);
+    }
+  }
+}
+
+/** Applies a Guest's Blackjack action on the Host engine and broadcasts updated views. */
+function applyHostBlackjackAction(seatId: string, action: BlackjackAction): void {
+  if (!bjEngineInstance) {
+    return;
+  }
+  try {
+    bjEngineInstance.apply_action(seatId, JSON.stringify(action));
+    broadcastAllBlackjackViews();
+  } catch (err: unknown) {
+    const transportId = resolveTransportPeerId(seatId);
+    roomClient?.sendToPeer(transportId, {
+      type: 'action_error',
+      message: extractErrorMessage(err),
+    });
+  }
+}
+
+/** Opens a new online room as Host for Scala 40 or Blackjack and enters the waiting room. */
+async function createOnlineRoom(
+  name: string,
+  avatar: string,
+  gameType: GameType = 'scala40',
+): Promise<void> {
   if (!state.onlineEnabled) {
     return;
   }
@@ -1033,9 +1351,14 @@ async function createOnlineRoom(name: string, avatar: string): Promise<void> {
   state.hostNotice = null;
   state.connecting = true;
   state.role = 'host';
+  state.gameType = gameType;
+  if (gameType === 'blackjack') {
+    state.blackjackSettings = { starting_balance: 1000, winning_target: null };
+  }
   state.chatMessages = [];
   state.unreadChatCount = 0;
   state.rematchVotes = {};
+  state.blackjackView = null;
   currentMatchJournal = null;
   saveLocalProfile(name, avatar);
 
@@ -1104,6 +1427,29 @@ function updateMatchSettings(partial: Partial<MatchSettings>): void {
   persistCurrentSession();
 }
 
+/** Updates Host-configurable Blackjack session settings (starting balance and optional target). */
+function updateBlackjackSettings(partial: Partial<BlackjackSettings>): void {
+  if (state.role !== 'host' || state.mode !== 'online-lobby') {
+    return;
+  }
+  const starting = Math.max(
+    10,
+    Math.min(
+      1_000_000,
+      Math.floor(partial.starting_balance ?? state.blackjackSettings.starting_balance),
+    ),
+  );
+  let target =
+    partial.winning_target !== undefined
+      ? partial.winning_target
+      : state.blackjackSettings.winning_target;
+  if (target !== null) {
+    target = Math.max(starting + 1, Math.min(10_000_000, Math.floor(target)));
+  }
+  state.blackjackSettings = { starting_balance: starting, winning_target: target };
+  broadcastLobbySync();
+}
+
 /** Updates your profile avatar while waiting in the online lobby and broadcasts it. */
 function updateLobbyAvatar(avatar: string): void {
   saveLocalProfile(state.myName || 'Giocatore', avatar);
@@ -1126,9 +1472,13 @@ function updateLobbyAvatar(avatar: string): void {
   persistCurrentSession();
 }
 
-/** Starts an online Scala 40 match (Host only) with all seated lobby players and settings. */
+/** Starts an online or local match (Host only) for Scala 40 or Blackjack. */
 async function startOnlineMatch(): Promise<void> {
-  if (state.role !== 'host' || state.lobbyPlayers.length < 2) {
+  if (state.role !== 'host') {
+    return;
+  }
+  const minRequired = state.gameType === 'blackjack' ? 1 : 2;
+  if (state.lobbyPlayers.length < minRequired) {
     return;
   }
   state.errorMessage = null;
@@ -1142,6 +1492,22 @@ async function startOnlineMatch(): Promise<void> {
       avatar: p.avatar,
     }));
     const seed = generateRandomSeed();
+
+    if (state.gameType === 'blackjack') {
+      bjEngineInstance?.free();
+      const settings: BlackjackSettings = { ...state.blackjackSettings };
+      bjEngineInstance = new WasmBlackjackEngine(
+        JSON.stringify(players),
+        seed,
+        JSON.stringify(settings),
+      );
+      currentMatchJournal = null;
+      state.view = null;
+      state.mode = 'online-game';
+      broadcastAllBlackjackViews();
+      return;
+    }
+
     const settings = { ...state.matchSettings };
     engineInstance?.free();
     engineInstance = new WasmScala40Engine(
@@ -1155,11 +1521,39 @@ async function startOnlineMatch(): Promise<void> {
       settings,
       actions: [],
     };
+    state.blackjackView = null;
     state.mode = 'online-game';
     broadcastAllViews();
     persistCurrentSession();
   } catch (err: unknown) {
     state.errorMessage = extractErrorMessage(err);
+  }
+}
+
+/** Dispatches a Blackjack action to the Host WASM engine or forwards it from Guest to Host. */
+function dispatchBlackjackAction(action: BlackjackAction): boolean {
+  state.errorMessage = null;
+  if (state.mode !== 'online-game' || state.gameType !== 'blackjack') {
+    return false;
+  }
+  if (state.role === 'guest') {
+    roomClient?.sendToHost({
+      type: 'blackjack_action',
+      player_id: state.myPeerId,
+      action,
+    });
+    return true;
+  }
+  if (!bjEngineInstance) {
+    return false;
+  }
+  try {
+    bjEngineInstance.apply_action(state.myPeerId, JSON.stringify(action));
+    broadcastAllBlackjackViews();
+    return true;
+  } catch (err: unknown) {
+    state.errorMessage = extractErrorMessage(err);
+    return false;
   }
 }
 
@@ -1287,13 +1681,21 @@ function clearInviteCode(): void {
 /** Explicitly closes the room on the server (if Host) and returns to the entry lobby. */
 function leaveTable(): void {
   stopHeartbeatLoop();
-  if (state.role === 'host' && state.roomCode) {
+  clearBotTimer();
+  if (
+    state.role === 'host' &&
+    state.roomCode &&
+    state.roomCode !== 'BOTS' &&
+    state.roomCode !== 'SOLO'
+  ) {
     roomClient?.closeRoom(state.roomCode, state.myPeerId);
   }
   roomClient?.disconnect();
   roomClient = null;
   engineInstance?.free();
   engineInstance = null;
+  bjEngineInstance?.free();
+  bjEngineInstance = null;
   currentMatchJournal = null;
   resetHostMappings();
   clearPersistedRoomSession();
@@ -1309,6 +1711,7 @@ function leaveTable(): void {
   state.unreadChatCount = 0;
   state.chatOpen = false;
   state.view = null;
+  state.blackjackView = null;
   state.activeViewerId = '';
   state.errorMessage = null;
   state.hostNotice = null;
@@ -1329,11 +1732,17 @@ export function useGameStore() {
     isMyTurn,
     hasDirectP2p,
     createOnlineRoom,
+    createLocalBotRoom,
+    createLocalBlackjackRoom,
+    addBotPlayer,
+    removeBotPlayer,
     joinOnlineRoom,
     updateMatchSettings,
+    updateBlackjackSettings,
     updateLobbyAvatar,
     startOnlineMatch,
     dispatchAction,
+    dispatchBlackjackAction,
     voteRematch,
     sendChatMessage,
     setChatOpen,

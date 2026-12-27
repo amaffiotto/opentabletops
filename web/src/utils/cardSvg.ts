@@ -6,6 +6,9 @@ export const CARD_SVG_SPRITE_PATH = '/svg-cards.svg';
 /** Natural viewBox matching every card symbol in `htdebeer/SVG-cards` aligned at `(0, 0)`. */
 export const CARD_SVG_VIEWBOX = '0 0 169.075 244.64';
 
+/** Inset viewBox trimming the raw 2.5px black outer stroke of `SVG-cards` for clean padded rendering. */
+export const CARD_SVG_FACE_VIEWBOX = '3.2 3.2 162.675 238.24';
+
 /** Simplified back symbol recommended for crisp, fast browser rendering. */
 export const CARD_BACK_SYMBOL_ID = 'alternate-back';
 

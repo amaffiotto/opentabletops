@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { initSync, WasmScala40Engine } from '../wasm/opentabletop_engine';
+import { initSync, WasmBlackjackEngine, WasmScala40Engine } from '../wasm/opentabletop_engine';
+import type { BlackjackView } from '../types/blackjack';
 import type { PlayerInfo, PlayerView } from '../types/scala40';
 
 beforeAll(() => {
@@ -75,5 +76,52 @@ describe('Rust WASM Scala 40 bridge', () => {
     expect(ended.players[0]?.last_round_points).toBe(0);
     expect(ended.players[1]?.total_points).toBeGreaterThan(0);
     engine.free();
+  });
+});
+
+describe('Rust WASM Blackjack bridge', () => {
+  it('supports multiplayer players, custom settings, hidden hole card, and resolution', () => {
+    const players: PlayerInfo[] = [
+      { id: 'p1', name: 'Andrea', avatar: 'avatar-1' },
+      { id: 'p2', name: 'Giulia', avatar: 'avatar-2' },
+    ];
+    const bj = new WasmBlackjackEngine(
+      JSON.stringify(players),
+      123n,
+      JSON.stringify({ starting_balance: 500, winning_target: 1500 }),
+    );
+    const initial = JSON.parse(bj.view_for('p1')) as BlackjackView;
+    expect(initial.settings.starting_balance).toBe(500);
+    expect(initial.settings.winning_target).toBe(1500);
+    expect(initial.shoe_remaining).toBe(312);
+    expect(initial.seats).toHaveLength(2);
+
+    bj.apply_action('p1', JSON.stringify({ type: 'place_bet', bet: 50 }));
+    bj.apply_action('p2', JSON.stringify({ type: 'place_bet', bet: 100 }));
+
+    while ((JSON.parse(bj.view_for('p1')) as BlackjackView).phase === 'insurance') {
+      const cur = JSON.parse(bj.view_for('p1')) as BlackjackView;
+      const target = cur.seats[0]?.insurance_decided ? 'p2' : 'p1';
+      bj.apply_action(target, JSON.stringify({ type: 'decline_insurance' }));
+    }
+
+    const mid = JSON.parse(bj.view_for('p1')) as BlackjackView;
+    if (mid.phase === 'player_turn') {
+      expect(mid.dealer_hole_hidden).toBe(true);
+      expect(mid.dealer_cards).toHaveLength(1);
+    }
+
+    while ((JSON.parse(bj.view_for('p1')) as BlackjackView).phase === 'player_turn') {
+      const cur = JSON.parse(bj.view_for('p1')) as BlackjackView;
+      const activeId = cur.seats[cur.active_seat_index]?.id ?? 'p1';
+      bj.apply_action(activeId, JSON.stringify({ type: 'stand' }));
+    }
+
+    const over = JSON.parse(bj.view_for('p1')) as BlackjackView;
+    expect(over.phase).toBe('round_over');
+    expect(over.dealer_hole_hidden).toBe(false);
+    expect(over.seats[0]?.hands[0]?.outcome).not.toBeNull();
+    expect(over.seats[1]?.hands[0]?.outcome).not.toBeNull();
+    bj.free();
   });
 });
