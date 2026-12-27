@@ -100,7 +100,7 @@ const state = reactive<StoreState>({
   myAvatar: safeStorageGet(localStorage, AVATAR_STORAGE_KEY) ?? DEFAULT_AVATAR_ID,
   lobbyPlayers: [],
   gameType: 'scala40',
-  matchSettings: { scoring_enabled: true, point_limit: null },
+  matchSettings: { scoring_enabled: true, point_limit: null, opening_hint_enabled: true },
   blackjackSettings: { starting_balance: 1000, winning_target: null },
   presenceByPlayerId: {},
   rematchVotes: {},
@@ -681,10 +681,20 @@ async function resumePersistedSession(session: PersistedRoomSession): Promise<vo
   }
 }
 
+/** Normalizes incoming or persisted Scala 40 match settings with safe defaults. */
+function normalizeMatchSettings(raw?: Partial<MatchSettings> | null): MatchSettings {
+  const scoringEnabled = raw?.scoring_enabled ?? false;
+  return {
+    scoring_enabled: scoringEnabled,
+    point_limit: scoringEnabled ? (raw?.point_limit ?? null) : null,
+    opening_hint_enabled: raw?.opening_hint_enabled ?? true,
+  };
+}
+
 /** Reconstructs the Host WASM engine deterministically from a persisted action journal. */
 function replayHostMatchJournal(journal: PersistedMatchJournal, hostPeerId: string): void {
   engineInstance?.free();
-  const settings = journal.settings ?? { scoring_enabled: false, point_limit: null };
+  const settings = normalizeMatchSettings(journal.settings);
   state.matchSettings = { ...settings };
   const rebuilt = new WasmScala40Engine(
     JSON.stringify(journal.players),
@@ -1000,7 +1010,7 @@ function handleGuestWireMessage(message: WireMessage): void {
     case 'lobby_sync':
       state.roomCode = message.room_code;
       state.lobbyPlayers = message.players;
-      state.matchSettings = { ...message.settings };
+      state.matchSettings = normalizeMatchSettings(message.settings);
       if (message.game_type) {
         state.gameType = message.game_type;
       }
@@ -1418,6 +1428,8 @@ function updateMatchSettings(partial: Partial<MatchSettings>): void {
     scoring_enabled: partial.scoring_enabled ?? state.matchSettings.scoring_enabled,
     point_limit:
       partial.point_limit !== undefined ? partial.point_limit : state.matchSettings.point_limit,
+    opening_hint_enabled:
+      partial.opening_hint_enabled ?? state.matchSettings.opening_hint_enabled,
   };
   if (!next.scoring_enabled) {
     next.point_limit = null;

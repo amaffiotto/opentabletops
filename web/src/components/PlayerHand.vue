@@ -6,18 +6,25 @@ import { formatCardShort, sortHand, type HandSortMode } from '../utils/cards';
 import { evaluateSelectionPoints } from '../utils/meldPoints';
 import { findBestOpening } from '../utils/scala40Solver';
 import PlayingCard from './PlayingCard.vue';
+import UiIcon from './UiIcon.vue';
 
-const props = defineProps<{
-  hand: Card[];
-  roundNumber: number;
-  selectedIds: number[];
-  stagedGroups: number[][];
-  hasOpened: boolean;
-  canPlay: boolean;
-  mustUseJokerId: number | null;
-  newlyDrawnCardId: number | null;
-  concealCardId: number | null;
-}>();
+const props = withDefaults(
+  defineProps<{
+    hand: Card[];
+    roundNumber: number;
+    selectedIds: number[];
+    stagedGroups: number[][];
+    hasOpened: boolean;
+    canPlay: boolean;
+    openingHintEnabled?: boolean;
+    mustUseJokerId: number | null;
+    newlyDrawnCardId: number | null;
+    concealCardId: number | null;
+  }>(),
+  {
+    openingHintEnabled: true,
+  },
+);
 
 const emit = defineEmits<{
   toggleCard: [cardId: number];
@@ -98,7 +105,7 @@ const selectionEval = computed(() =>
 );
 
 const openingSuggestion = computed(() =>
-  !props.hasOpened ? findBestOpening(props.hand) : null,
+  props.openingHintEnabled && !props.hasOpened ? findBestOpening(props.hand) : null,
 );
 
 const showValueBar = computed(
@@ -338,8 +345,9 @@ function handleCardClick(card: Card): void {
       v-if="openingSuggestion && !hasOpened"
       class="flex flex-wrap items-center justify-between gap-2 bg-[#1f3318] border border-[#81b64c]/65 rounded-md px-2.5 py-1.5 text-[11px] sm:text-xs"
     >
-      <span class="font-bold text-[#d7f0ba] tabular-nums">
-        ✓ {{ t.game.canOpenNotice(openingSuggestion.totalPoints) }}
+      <span class="flex items-center gap-1 font-bold text-[#d7f0ba] tabular-nums">
+        <UiIcon name="check" :size="14" class="shrink-0" />
+        <span>{{ t.game.canOpenNotice(openingSuggestion.totalPoints) }}</span>
       </span>
       <button
         v-if="canPlay && stagedGroups.length === 0"

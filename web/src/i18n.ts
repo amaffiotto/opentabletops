@@ -145,6 +145,10 @@ const IT_MESSAGES = {
     scoringOffBadge: 'Punteggio disattivo',
     scoringOnBadge: (limit: number | null) =>
       limit ? `Punteggio attivo (${limit} pt)` : 'Punteggio attivo',
+    openingHintToggle: 'Suggerisci apertura automatica (40+)',
+    openingHintHelp: 'Avvisa quando hai in mano carte sufficienti per aprire.',
+    openingHintOnBadge: 'Consiglio apertura attivo',
+    openingHintOffBadge: 'Consiglio apertura disattivo',
     startMatch: 'Inizia partita',
     needTwoPlayers: 'In attesa di almeno 2 giocatori per iniziare.',
     waitingHost: 'In attesa che l’host avvii la partita…',
@@ -537,6 +541,10 @@ const EN_MESSAGES: Messages = {
     scoringOffBadge: 'Scoring off',
     scoringOnBadge: (limit: number | null) =>
       limit ? `Scoring on (${limit} pts)` : 'Scoring on',
+    openingHintToggle: 'Suggest automatic opening (40+)',
+    openingHintHelp: 'Alerts players when their hand can already open with 40+ points.',
+    openingHintOnBadge: 'Opening hint on',
+    openingHintOffBadge: 'Opening hint off',
     startMatch: 'Start match',
     needTwoPlayers: 'Waiting for at least 2 players to start.',
     waitingHost: 'Waiting for the host to start the match…',

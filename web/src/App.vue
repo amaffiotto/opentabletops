@@ -906,6 +906,7 @@ function handleRematchVote(status: 'accepted' | 'declined' | 'cancel'): void {
             :staged-groups="stagedGroups"
             :has-opened="state.view.my_has_opened"
             :can-play="canPlay"
+            :opening-hint-enabled="state.matchSettings.opening_hint_enabled"
             :must-use-joker-id="state.view.must_use_joker_id"
             :newly-drawn-card-id="newlyDrawnCardId"
             :conceal-card-id="animCard?.id ?? null"

@@ -49,6 +49,8 @@ describe('error message translation', () => {
     expect(t.value.rulesModal.blackjack.title).toBeTruthy();
     expect(t.value.rulesModal.blackjack.title).not.toBe(t.value.rulesModal.title);
     expect(t.value.rulesModal.blackjack.p1).toContain('21');
+    expect(t.value.waiting.openingHintToggle).toBeTruthy();
     setLocale('it');
+    expect(t.value.waiting.openingHintToggle).toBeTruthy();
   });
 });

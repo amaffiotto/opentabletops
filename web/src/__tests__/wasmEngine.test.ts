@@ -62,7 +62,7 @@ describe('Rust WASM Scala 40 bridge', () => {
     const engine = new WasmScala40Engine(
       JSON.stringify(players),
       7n,
-      JSON.stringify({ scoring_enabled: true, point_limit: 101 }),
+      JSON.stringify({ scoring_enabled: true, point_limit: 101, opening_hint_enabled: false }),
     );
 
     const view = JSON.parse(engine.view_for('p1')) as PlayerView;

@@ -39,6 +39,7 @@ export type TurnPhase = 'draw' | 'play' | 'game_over';
 export interface MatchSettings {
   scoring_enabled: boolean;
   point_limit: number | null;
+  opening_hint_enabled: boolean;
 }
 
 export interface PlayerInfo {

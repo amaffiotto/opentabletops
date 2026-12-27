@@ -115,6 +115,12 @@ function toggleScoring(event: Event): void {
   emit('updateSettings', { scoring_enabled: checked });
 }
 
+/** Toggles whether automatic >= 40 opening suggestions are shown during the match. */
+function toggleOpeningHint(event: Event): void {
+  const checked = (event.target as HTMLInputElement).checked;
+  emit('updateSettings', { opening_hint_enabled: checked });
+}
+
 /** Selects the optional point elimination limit (`null`, `101`, or `201`). */
 function selectPointLimit(limit: number | null): void {
   emit('updateSettings', { point_limit: limit });
@@ -458,6 +464,31 @@ function setBjTarget(target: number | null): void {
                 {{ limit === null ? t.waiting.limitNone : t.waiting.limitPts(limit) }}
               </button>
             </div>
+          </div>
+
+          <div class="pt-2 border-t border-white/[0.06]">
+            <label
+              v-if="isHost"
+              class="flex items-start gap-2.5 cursor-pointer select-none"
+            >
+              <input
+                type="checkbox"
+                :checked="matchSettings.opening_hint_enabled"
+                class="mt-0.5 w-4 h-4 accent-[#81b64c] rounded cursor-pointer shrink-0"
+                @change="toggleOpeningHint"
+              />
+              <span class="leading-tight">
+                <span class="block text-xs font-bold text-white">{{ t.waiting.openingHintToggle }}</span>
+                <span class="block text-[11px] text-white/55 mt-0.5">{{ t.waiting.openingHintHelp }}</span>
+              </span>
+            </label>
+            <p v-else class="text-[11px] text-white/60">
+              {{
+                matchSettings.opening_hint_enabled
+                  ? t.waiting.openingHintOnBadge
+                  : t.waiting.openingHintOffBadge
+              }}
+            </p>
           </div>
         </div>
 
