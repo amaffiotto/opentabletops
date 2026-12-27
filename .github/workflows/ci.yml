@@ -54,6 +54,8 @@ jobs:
 
       - name: Install wasm-pack
         uses: jetli/wasm-pack-action@v0.4.0
+        with:
+          version: 'v0.15.2'
 
       - name: Build Rust engine to WebAssembly
         run: wasm-pack build engine --target web --out-dir ../web/src/wasm -- --features wasm
