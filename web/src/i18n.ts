@@ -860,6 +860,16 @@ const EXACT_ERROR_MAP: Record<string, string> = {
   'Devi prima giocare il Jolly raccolto dal tavolo prima di scartare':
     'You must play the recovered Joker before discarding.',
   'La partita non è ancora terminata': 'The round is not finished yet.',
+  'Servono da 1 a 3 giocatori per il Blackjack': 'Blackjack needs 1 to 3 players.',
+  'ID giocatore duplicato': 'Duplicate player ID.',
+  'Impostazioni Blackjack non valide': 'Invalid Blackjack settings.',
+  'Hai già piazzato la puntata per questa mano': 'You have already placed a bet for this hand.',
+  'Puntata non valida': 'Invalid bet.',
+  'Saldo fiches insufficiente': 'Not enough chips.',
+  'Non puoi raddoppiare in questa situazione': 'You cannot double down right now.',
+  'Non puoi dividere (split) questa mano': 'You cannot split this hand.',
+  'Assicurazione non disponibile': 'Insurance is not available.',
+  'Il sabot di carte è esaurito': 'The card shoe is empty.',
   'Riconnessione alla stanza in corso…': 'Reconnecting to room…',
   'L’host ha chiuso la stanza.': 'The host closed the room.',
   'La partita è già in corso.': 'The match is already in progress.',
@@ -882,6 +892,10 @@ export function translateErrorMessage(raw: string, locale: Locale): string {
   );
   if (openingMatch) {
     return `Invalid opening: at least 40 points required (you have ${openingMatch[1]}).`;
+  }
+  const unknownPlayerMatch = /^Giocatore sconosciuto: (.+)$/.exec(raw);
+  if (unknownPlayerMatch) {
+    return `Unknown player: ${unknownPlayerMatch[1]}`;
   }
   const roomMatch = /^Stanza ([A-Z0-9]+) non trovata o scaduta\.$/i.exec(raw);
   if (roomMatch) {

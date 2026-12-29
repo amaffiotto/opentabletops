@@ -55,7 +55,7 @@ pub struct WasmBlackjackEngine {
 
 #[wasm_bindgen]
 impl WasmBlackjackEngine {
-    /// Creates a new 1–4 player Blackjack table from JSON players, seed, and optional settings.
+    /// Creates a new 1–3 player Blackjack table from JSON players, seed, and optional settings.
     #[wasm_bindgen(constructor)]
     pub fn new(
         players_json: &str,

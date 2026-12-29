@@ -138,8 +138,8 @@ resource "aws_apigatewayv2_stage" "prod" {
   auto_deploy = true
 
   default_route_settings {
-    throttling_burst_limit = 40
-    throttling_rate_limit  = 20
+    throttling_burst_limit = 200
+    throttling_rate_limit  = 100
     data_trace_enabled     = false
   }
 

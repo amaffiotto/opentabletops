@@ -714,6 +714,7 @@ function replayHostMatchJournal(journal: PersistedMatchJournal, hostPeerId: stri
   state.mode = 'online-game';
   state.activeViewerId = hostPeerId;
   state.view = JSON.parse(rebuilt.view_for(hostPeerId)) as PlayerView;
+  scheduleBotTurnIfNeeded();
 }
 
 /** Lazily creates the P2P room transport wired to reactive store handlers. */

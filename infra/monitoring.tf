@@ -145,6 +145,24 @@ resource "aws_cloudwatch_metric_alarm" "signaling_errors" {
   }
 }
 
+resource "aws_cloudwatch_metric_alarm" "signaling_traffic" {
+  alarm_name          = "${var.project_name}-signaling-traffic"
+  alarm_description   = "Triggers when the signaling WebSocket handles over 150k messages in an hour."
+  namespace           = "AWS/ApiGateway"
+  metric_name         = "MessageCount"
+  statistic           = "Sum"
+  period              = 3600
+  evaluation_periods  = 1
+  threshold           = 150000
+  comparison_operator = "GreaterThanThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.alerts.arn]
+
+  dimensions = {
+    ApiId = aws_apigatewayv2_api.signaling.id
+  }
+}
+
 resource "aws_budgets_budget" "monthly_cost" {
   name         = "${var.project_name}-monthly-cost"
   budget_type  = "COST"

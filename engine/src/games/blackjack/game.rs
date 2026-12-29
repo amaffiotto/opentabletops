@@ -1,4 +1,4 @@
-//! Authoritative state machine for 1–4 player 6-deck Blackjack (3:2, dealer stands on all 17s).
+//! Authoritative state machine for 1–3 player 6-deck Blackjack (3:2, dealer stands on all 17s).
 
 use std::collections::HashSet;
 
@@ -117,7 +117,7 @@ struct SeatState {
     pushes: u32,
 }
 
-/// Pure Rust state machine for 1–4 player 6-deck Blackjack.
+/// Pure Rust state machine for 1–3 player 6-deck Blackjack.
 #[derive(Debug, Clone)]
 pub struct BlackjackGame {
     shoe: Deck,

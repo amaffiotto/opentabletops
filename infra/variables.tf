@@ -31,13 +31,13 @@ variable "lambda_zip_path" {
 variable "github_repo" {
   description = "GitHub owner/repository allowed to deploy from the main branch via OIDC."
   type        = string
-  default     = "amaffiotto/opentabletop.gg"
+  default     = "amaffiotto/opentabletops"
 }
 
 variable "github_oidc_repo_sub" {
   description = "GitHub owner@id/repo@id immutable OIDC subject identifier allowed to deploy from main."
   type        = string
-  default     = "amaffiotto@231421723/opentabletop.gg@1512987571"
+  default     = "amaffiotto@231421723/opentabletops@1512987571"
 }
 
 variable "alert_email" {
@@ -49,7 +49,7 @@ variable "alert_email" {
 variable "monthly_budget_usd" {
   description = "Monthly AWS cost budget threshold in USD."
   type        = string
-  default     = "5"
+  default     = "25"
 }
 
 variable "google_site_verification" {

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { setLocale, translateErrorMessage, useI18n } from '../i18n';
 import { buildBugReportMailto } from '../utils/bugReport';
@@ -20,6 +22,18 @@ describe('error message translation', () => {
     expect(translateErrorMessage('La partita è già in corso.', 'en')).toBe(
       'The match is already in progress.',
     );
+  });
+
+  it('has an English translation for every Blackjack engine error', () => {
+    const path = resolve(process.cwd(), '../engine/src/games/blackjack/error.rs');
+    const messages = [...readFileSync(path, 'utf-8').matchAll(/#\[error\("(.+)"\)\]/g)].map(
+      (match) => match[1]!.replace('{0}', 'p1'),
+    );
+
+    expect(messages.length).toBeGreaterThan(0);
+    for (const message of messages) {
+      expect(translateErrorMessage(message, 'en'), message).not.toBe(message);
+    }
   });
 
   it('builds a properly encoded mailto link to info@amaffiotto.dev for bug reports', () => {

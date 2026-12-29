@@ -23,9 +23,7 @@ resource "aws_iam_role" "github_deploy" {
               "repo:${var.github_repo}:ref:refs/heads/main",
               "repo:${var.github_oidc_repo_sub}:ref:refs/heads/main",
               "repo:amaffiotto/opentabletops.com:ref:refs/heads/main",
-              "repo:amaffiotto@231421723/opentabletops.com@1512987571:ref:refs/heads/main",
-              "repo:amaffiotto/opentabletops:ref:refs/heads/main",
-              "repo:amaffiotto@231421723/opentabletops@1512987571:ref:refs/heads/main"
+              "repo:amaffiotto@231421723/opentabletops.com@1512987571:ref:refs/heads/main"
             ]
           }
         }
